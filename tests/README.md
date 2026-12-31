@@ -4,18 +4,34 @@ A lightweight harness that checks known instruction byte sequences disassemble t
 text through the **installed** Ghidra 68HC16 language. It guards against future `.slaspec` edits
 silently breaking instruction decoding.
 
-It does **not** test p-code/emulation semantics (flag math, MAC accumulation) — only disassembly
-text. Semantic validation would need Ghidra's emulator test rig and a CPU16 toolchain, which is out
-of scope here.
+It does **not** test p-code semantics, only disassembly text. For that, see the next section.
 
-## Requirements
+## P-code semantics tests
+
+`run_pcode_tests.py` executes the p-code of individual instructions and compares registers, flags
+and effective addresses with models written from the CPU16 Reference Manual. It needs no Ghidra
+install ([pypcode](https://pypi.org/project/pypcode/) bundles Ghidra's SLEIGH compiler):
+
+```sh
+pip install -r tests/requirements-pcode.txt
+python3 tests/run_pcode_tests.py
+```
+
+Covered: multiply/divide results and flags, all ADC/SBC forms, indexed effective addresses across
+bank boundaries, indexed JMP/JSR targets, and that the committed `68HC16.sla` is up to date with the
+`.slaspec`. **Not** covered: MAC instructions, stack and call/return behavior, division overflow and
+divide-by-zero traps, or anything checked against real silicon.
+
+## Disassembly harness
+
+### Requirements
 
 - Python 3 (standard library only).
 - A Ghidra install with **this module installed** (drop `MC68HC16Z3/` into
   `<GhidraInstallDir>/Ghidra/Processors/`), so language id `68HC16:BE:24:default` resolves.
 - `GHIDRA_INSTALL_DIR` pointing at that install.
 
-## Running
+### Running
 
 ```sh
 export GHIDRA_INSTALL_DIR=/path/to/ghidra_xx.y_PUBLIC

@@ -109,6 +109,13 @@ pseudo-ops (`background_debug()`, `wait_for_interrupt()`, `low_power_stop()`) â€
 disassembly and control flow, though fine-grained side effects (e.g. WAI's context stacking) are
 intentionally not modeled. Immediate/offset operands are pinned to hexadecimal display.
 
+**Known stack inaccuracies**: these matter mostly for p-code emulation and for stack-frame access
+through an index register.
+- Pushes store at `SP-2`; the CPU stores at `SP` and then decrements. Matched push/pull pairs work,
+  but reads through `TSX`/`TSY`/`TSZ` land 2 bytes too high.
+- `PSHA`/`PSHB`/`PULA`/`PULB` move `SP` by 2; the CPU moves it by 1.
+- `JSR`/`BSR`/`LBSR` reserve 4 stack bytes but do not store the return address or CCR.
+
 ---
 
 ## What's included
@@ -137,8 +144,9 @@ tests/                 disassembly regression harness (see tests/README.md)
 
 ## Tests
 
-A lightweight disassembly regression harness lives in [`tests/`](tests/). It checks that known
-instruction byte sequences disassemble to the expected text, using your local Ghidra install. See
+Two harnesses live in [`tests/`](tests/): one checks that known instruction byte sequences
+disassemble to the expected text, using your local Ghidra install; the other executes instruction
+p-code and checks results, flags and addresses against the CPU16 manual, with no Ghidra needed. See
 [`tests/README.md`](tests/README.md) for how to run it and add vectors.
 
 ---

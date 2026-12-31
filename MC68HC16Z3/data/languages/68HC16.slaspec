@@ -225,6 +225,40 @@ macro subFlags16(op1, op2) {
     V_flag = sborrow(op1, op2);
 }
 
+# Flag macros for ADC/SBC. The carry-in must stay a separate operand: folding it
+# into op2 first (op2 + C) wraps when op2 is all ones and loses the carry/borrow,
+# and misreports V when op2 is the largest positive value. Call before the
+# destination is written; cin is the incoming C, already copied to a local.
+macro adcFlags(op1, op2, cin) {
+    local part:1 = op1 + op2;
+    H_flag = ((op1 & 0x0F) + (op2 & 0x0F) + cin) >> 4;
+    local cout:1 = carry(op1, op2) | carry(part, cin);
+    local vout:1 = scarry(op1, op2) ^ scarry(part, cin);
+    C_flag = cout;
+    V_flag = vout;
+}
+macro adcFlags16(op1, op2, cin) {
+    local part:2 = op1 + op2;
+    local cout:1 = carry(op1, op2) | carry(part, cin);
+    local vout:1 = scarry(op1, op2) ^ scarry(part, cin);
+    C_flag = cout;
+    V_flag = vout;
+}
+macro sbcFlags(op1, op2, cin) {
+    local part:1 = op1 - op2;
+    local cout:1 = (op1 < op2) | (part < cin);
+    local vout:1 = sborrow(op1, op2) ^ sborrow(part, cin);
+    C_flag = cout;
+    V_flag = vout;
+}
+macro sbcFlags16(op1, op2, cin) {
+    local part:2 = op1 - op2;
+    local cout:1 = (op1 < op2) | (part < cin);
+    local vout:1 = sborrow(op1, op2) ^ sborrow(part, cin);
+    C_flag = cout;
+    V_flag = vout;
+}
+
 # Set N and Z flags for 8-bit result
 macro setNZ8(result) {
     N_flag = (result s< 0);
@@ -238,6 +272,14 @@ macro setNZ16(result) {
 }
 
 # Compute 20-bit effective address from extension field and 16-bit register
+# N/Z from a complete 32-bit product, C = bit 15 of it. C is the rounding carry for
+# the documented "multiply, then ADCE #0" idiom. V is left to the caller.
+macro setMulFlags(prod) {
+    N_flag = (prod s< 0);
+    Z_flag = (prod == 0);
+    C_flag = prod[15,1];
+}
+
 macro makeAddr20(ext4, reg16, out_addr) {
     out_addr = (zext(ext4) << 16) | zext(reg16);
 }
@@ -262,19 +304,24 @@ define pcodeop background_debug;     # BGND   - enter Background Debug Mode / br
 # Addressing Mode Sub-Constructors
 # =============================================================================
 
+# Data effective addresses are full 20-bit sums (CPU16RM 4.3, 3.3.4): the offset
+# is added to extension:index, so a carry or borrow crosses the 64 KB bank
+# boundary, and the result wraps at 1 MB. The extension field and the index
+# register themselves are not modified.
+
 # = 8-bit Indexed (IND8,X / IND8,Y / IND8,Z) =
 # Unsigned 8-bit offset added to index register + extension
 
-IND8X: imm8^",X"  is imm8  { local ea:3 = (zext(XK:1) << 16) | zext(IX + zext(imm8:2)); export ea; }
-IND8Y: imm8^",Y"  is imm8  { local ea:3 = (zext(YK:1) << 16) | zext(IY + zext(imm8:2)); export ea; }
-IND8Z: imm8^",Z"  is imm8 & ctxZK  { local bank:1 = ctxZK; local ea:3 = (zext(bank) << 16) | zext(IZ + zext(imm8:2)); export ea; }
+IND8X: imm8^",X"  is imm8  { local ea:3 = ((zext(XK:1) << 16) + zext(IX:2) + zext(imm8:1)) & 0xFFFFF; export ea; }
+IND8Y: imm8^",Y"  is imm8  { local ea:3 = ((zext(YK:1) << 16) + zext(IY:2) + zext(imm8:1)) & 0xFFFFF; export ea; }
+IND8Z: imm8^",Z"  is imm8 & ctxZK  { local bank:1 = ctxZK; local ea:3 = ((zext(bank) << 16) + zext(IZ:2) + zext(imm8:1)) & 0xFFFFF; export ea; }
 
 # = 16-bit Indexed (IND16,X / IND16,Y / IND16,Z) =
 # Signed 16-bit offset added to index register + extension
 
-IND16X: simm16^",X"  is simm16  { local ea:3 = (zext(XK:1) << 16) | zext(IX + simm16); export ea; }
-IND16Y: simm16^",Y"  is simm16  { local ea:3 = (zext(YK:1) << 16) | zext(IY + simm16); export ea; }
-IND16Z: simm16^",Z"  is simm16 & ctxZK  { local bank:1 = ctxZK; local ea:3 = (zext(bank) << 16) | zext(IZ + simm16); export ea; }
+IND16X: simm16^",X"  is simm16  { local ea:3 = ((zext(XK:1) << 16) + zext(IX:2) + sext(simm16:2)) & 0xFFFFF; export ea; }
+IND16Y: simm16^",Y"  is simm16  { local ea:3 = ((zext(YK:1) << 16) + zext(IY:2) + sext(simm16:2)) & 0xFFFFF; export ea; }
+IND16Z: simm16^",Z"  is simm16 & ctxZK  { local bank:1 = ctxZK; local ea:3 = ((zext(bank) << 16) + zext(IZ:2) + sext(simm16:2)) & 0xFFFFF; export ea; }
 
 # = Extended (EXT) =
 # EK concatenated with 16-bit address
@@ -296,9 +343,9 @@ EXT16: reloc  is addr16 & ctxEK  [ reloc = (ctxEK << 16) | addr16; ]
 # = Accumulator E Offset (E,X / E,Y / E,Z) =
 # Sign-extended E added to index register
 
-EOFFX: E,IX  is E & IX  { local ea:3 = (zext(XK:1) << 16) | zext(IX + E); export ea; }
-EOFFY: E,IY  is E & IY  { local ea:3 = (zext(YK:1) << 16) | zext(IY + E); export ea; }
-EOFFZ: E,IZ  is E & IZ & ctxZK  { local bank:1 = ctxZK; local ea:3 = (zext(bank) << 16) | zext(IZ + E); export ea; }
+EOFFX: E,IX  is E & IX  { local ea:3 = ((zext(XK:1) << 16) + zext(IX:2) + sext(E:2)) & 0xFFFFF; export ea; }
+EOFFY: E,IY  is E & IY  { local ea:3 = ((zext(YK:1) << 16) + zext(IY:2) + sext(E:2)) & 0xFFFFF; export ea; }
+EOFFZ: E,IZ  is E & IZ & ctxZK  { local bank:1 = ctxZK; local ea:3 = ((zext(bank) << 16) + zext(IZ:2) + sext(E:2)) & 0xFFFFF; export ea; }
 
 # = Relative Addressing =
 # CPU16 pipeline: branch offsets are ALWAYS relative to inst_start + 6 (3-word prefetch)
@@ -317,36 +364,30 @@ EXT20ADDR: reloc  is ext20_pad=0 & ext20_bank & ext20_addr [ reloc = (ext20_bank
 # = 20-bit Indexed (IND20) - for JMP/JSR =
 # ext20_pad must be 0 to disambiguate from BRSET/BRCLR sharing the same opcodes.
 #
-# The 3-byte operand encodes a 20-bit UNSIGNED offset split as:
-#   ext20_bank (bits 19-16) : the bank contribution (0-15)
-#   ext20_addr (bits 15-0)  : the low 16-bit contribution
+# EA = $0:(index register) + 20-bit signed offset, modulo 1 MB.
 #
-# EA = (XK:IX) + (ext20_bank << 16) | ext20_addr
+# IMPORTANT: unlike the data addressing modes, JMP/JSR do NOT use the XK/YK/ZK
+# extension field (CPU16RM JSR description, and Table 3-1: "JMP, JSR
+# Instruction / Extension Field Used: None"). The target bank comes entirely
+# from the offset, e.g. JSR 2:0000,Z with IZ=9E9C goes to 29E9C for any ZK.
 #
-# IMPORTANT: The offset is UNSIGNED here (zext, not sext).  With ext20_pad=0
-# we can only decode non-negative offsets (0x00000-0x0FFFF).  Negative 20-bit
-# offsets would require bits 23-20 to be set, violating ext20_pad=0, so they
-# are handled by separate encodings (if present).  In practice, Chrysler JTEC+
-# firmware (and most 68HC16 banked code) uses this mode exclusively to add a
-# positive bank constant (+0x10000, +0x20000, +0x30000) to the loaded pointer.
+# The operand is stored zero-extended to 24 bits (hence ext20_pad=0), but bit 19
+# is the sign. It is shown raw as bank:addr, so F:FFFE means -2.
 #
 # Display: "bank:addr,X" mirrors EXT20ADDR notation for consistency and makes
 # the bank contribution immediately visible to the analyst.  
 IND20X: ext20_bank^":"^ext20_addr^",X"  is ext20_pad=0 & ext20_bank & ext20_addr & ext20_val {
-    local base:3 = (zext(XK:1) << 16) | zext(IX:2);
-    local ea:3 = base + ext20_val;
+    local ea:3 = (zext(IX:2) + ext20_val) & 0xFFFFF;
     export ea;
 }
 
 IND20Y: ext20_bank^":"^ext20_addr^",Y"  is ext20_pad=0 & ext20_bank & ext20_addr & ext20_val {
-    local base:3 = (zext(YK:1) << 16) | zext(IY:2);
-    local ea:3 = base + ext20_val;
+    local ea:3 = (zext(IY:2) + ext20_val) & 0xFFFFF;
     export ea;
 }
 
 IND20Z: ext20_bank^":"^ext20_addr^",Z"  is ext20_pad=0 & ext20_bank & ext20_addr & ext20_val {
-    local base:3 = (zext(ZK:1) << 16) | zext(IZ:2);
-    local ea:3 = base + ext20_val;
+    local ea:3 = (zext(IZ:2) + ext20_val) & 0xFFFFF;
     export ea;
 }
 
@@ -400,30 +441,30 @@ IND20Z: ext20_bank^":"^ext20_addr^",Z"  is ext20_pad=0 & ext20_bank & ext20_addr
 :ADDA EOFFZ     is op8=0x27; op8b=0x61; EOFFZ   { local val:1 = *:1 EOFFZ;  addFlags(A, val); A = A + val; setNZ8(A); }
 
 # = SBCA: (A) - (M) - C => A =
-:SBCA IND8X     is op8=0x42; IND8X     { local val:1 = *:1 IND8X; local c:1 = C_flag; subFlags(A, val+c); A = A - val - c; setNZ8(A); }
-:SBCA IND8Y     is op8=0x52; IND8Y     { local val:1 = *:1 IND8Y; local c:1 = C_flag; subFlags(A, val+c); A = A - val - c; setNZ8(A); }
-:SBCA IND8Z     is op8=0x62; IND8Z     { local val:1 = *:1 IND8Z; local c:1 = C_flag; subFlags(A, val+c); A = A - val - c; setNZ8(A); }
-:SBCA "#"^imm8  is op8=0x72; imm8      { local c:1 = C_flag; subFlags(A, imm8+c); A = A - imm8 - c; setNZ8(A); }
-:SBCA IND16X    is op8=0x17; op8b=0x42; IND16X  { local val:1 = *:1 IND16X; local c:1 = C_flag; subFlags(A, val+c); A = A - val - c; setNZ8(A); }
-:SBCA IND16Y    is op8=0x17; op8b=0x52; IND16Y  { local val:1 = *:1 IND16Y; local c:1 = C_flag; subFlags(A, val+c); A = A - val - c; setNZ8(A); }
-:SBCA IND16Z    is op8=0x17; op8b=0x62; IND16Z  { local val:1 = *:1 IND16Z; local c:1 = C_flag; subFlags(A, val+c); A = A - val - c; setNZ8(A); }
-:SBCA EXT16     is op8=0x17; op8b=0x72; EXT16   { local val:1 = *:1 EXT16;  local c:1 = C_flag; subFlags(A, val+c); A = A - val - c; setNZ8(A); }
-:SBCA EOFFX     is op8=0x27; op8b=0x42; EOFFX   { local val:1 = *:1 EOFFX;  local c:1 = C_flag; subFlags(A, val+c); A = A - val - c; setNZ8(A); }
-:SBCA EOFFY     is op8=0x27; op8b=0x52; EOFFY   { local val:1 = *:1 EOFFY;  local c:1 = C_flag; subFlags(A, val+c); A = A - val - c; setNZ8(A); }
-:SBCA EOFFZ     is op8=0x27; op8b=0x62; EOFFZ   { local val:1 = *:1 EOFFZ;  local c:1 = C_flag; subFlags(A, val+c); A = A - val - c; setNZ8(A); }
+:SBCA IND8X     is op8=0x42; IND8X     { local val:1 = *:1 IND8X; local c:1 = C_flag; sbcFlags(A, val, c); A = A - val - c; setNZ8(A); }
+:SBCA IND8Y     is op8=0x52; IND8Y     { local val:1 = *:1 IND8Y; local c:1 = C_flag; sbcFlags(A, val, c); A = A - val - c; setNZ8(A); }
+:SBCA IND8Z     is op8=0x62; IND8Z     { local val:1 = *:1 IND8Z; local c:1 = C_flag; sbcFlags(A, val, c); A = A - val - c; setNZ8(A); }
+:SBCA "#"^imm8  is op8=0x72; imm8      { local c:1 = C_flag; sbcFlags(A, imm8, c); A = A - imm8 - c; setNZ8(A); }
+:SBCA IND16X    is op8=0x17; op8b=0x42; IND16X  { local val:1 = *:1 IND16X; local c:1 = C_flag; sbcFlags(A, val, c); A = A - val - c; setNZ8(A); }
+:SBCA IND16Y    is op8=0x17; op8b=0x52; IND16Y  { local val:1 = *:1 IND16Y; local c:1 = C_flag; sbcFlags(A, val, c); A = A - val - c; setNZ8(A); }
+:SBCA IND16Z    is op8=0x17; op8b=0x62; IND16Z  { local val:1 = *:1 IND16Z; local c:1 = C_flag; sbcFlags(A, val, c); A = A - val - c; setNZ8(A); }
+:SBCA EXT16     is op8=0x17; op8b=0x72; EXT16   { local val:1 = *:1 EXT16;  local c:1 = C_flag; sbcFlags(A, val, c); A = A - val - c; setNZ8(A); }
+:SBCA EOFFX     is op8=0x27; op8b=0x42; EOFFX   { local val:1 = *:1 EOFFX;  local c:1 = C_flag; sbcFlags(A, val, c); A = A - val - c; setNZ8(A); }
+:SBCA EOFFY     is op8=0x27; op8b=0x52; EOFFY   { local val:1 = *:1 EOFFY;  local c:1 = C_flag; sbcFlags(A, val, c); A = A - val - c; setNZ8(A); }
+:SBCA EOFFZ     is op8=0x27; op8b=0x62; EOFFZ   { local val:1 = *:1 EOFFZ;  local c:1 = C_flag; sbcFlags(A, val, c); A = A - val - c; setNZ8(A); }
 
 # = ADCA: (A) + (M) + C => A =
-:ADCA IND8X     is op8=0x43; IND8X     { local val:1 = *:1 IND8X; local c:1 = C_flag; addFlags(A, val+c); A = A + val + c; setNZ8(A); }
-:ADCA IND8Y     is op8=0x53; IND8Y     { local val:1 = *:1 IND8Y; local c:1 = C_flag; addFlags(A, val+c); A = A + val + c; setNZ8(A); }
-:ADCA IND8Z     is op8=0x63; IND8Z     { local val:1 = *:1 IND8Z; local c:1 = C_flag; addFlags(A, val+c); A = A + val + c; setNZ8(A); }
-:ADCA "#"^imm8  is op8=0x73; imm8      { local c:1 = C_flag; addFlags(A, imm8+c); A = A + imm8 + c; setNZ8(A); }
-:ADCA IND16X    is op8=0x17; op8b=0x43; IND16X  { local val:1 = *:1 IND16X; local c:1 = C_flag; addFlags(A, val+c); A = A + val + c; setNZ8(A); }
-:ADCA IND16Y    is op8=0x17; op8b=0x53; IND16Y  { local val:1 = *:1 IND16Y; local c:1 = C_flag; addFlags(A, val+c); A = A + val + c; setNZ8(A); }
-:ADCA IND16Z    is op8=0x17; op8b=0x63; IND16Z  { local val:1 = *:1 IND16Z; local c:1 = C_flag; addFlags(A, val+c); A = A + val + c; setNZ8(A); }
-:ADCA EXT16     is op8=0x17; op8b=0x73; EXT16   { local val:1 = *:1 EXT16;  local c:1 = C_flag; addFlags(A, val+c); A = A + val + c; setNZ8(A); }
-:ADCA EOFFX     is op8=0x27; op8b=0x43; EOFFX   { local val:1 = *:1 EOFFX;  local c:1 = C_flag; addFlags(A, val+c); A = A + val + c; setNZ8(A); }
-:ADCA EOFFY     is op8=0x27; op8b=0x53; EOFFY   { local val:1 = *:1 EOFFY;  local c:1 = C_flag; addFlags(A, val+c); A = A + val + c; setNZ8(A); }
-:ADCA EOFFZ     is op8=0x27; op8b=0x63; EOFFZ   { local val:1 = *:1 EOFFZ;  local c:1 = C_flag; addFlags(A, val+c); A = A + val + c; setNZ8(A); }
+:ADCA IND8X     is op8=0x43; IND8X     { local val:1 = *:1 IND8X; local c:1 = C_flag; adcFlags(A, val, c); A = A + val + c; setNZ8(A); }
+:ADCA IND8Y     is op8=0x53; IND8Y     { local val:1 = *:1 IND8Y; local c:1 = C_flag; adcFlags(A, val, c); A = A + val + c; setNZ8(A); }
+:ADCA IND8Z     is op8=0x63; IND8Z     { local val:1 = *:1 IND8Z; local c:1 = C_flag; adcFlags(A, val, c); A = A + val + c; setNZ8(A); }
+:ADCA "#"^imm8  is op8=0x73; imm8      { local c:1 = C_flag; adcFlags(A, imm8, c); A = A + imm8 + c; setNZ8(A); }
+:ADCA IND16X    is op8=0x17; op8b=0x43; IND16X  { local val:1 = *:1 IND16X; local c:1 = C_flag; adcFlags(A, val, c); A = A + val + c; setNZ8(A); }
+:ADCA IND16Y    is op8=0x17; op8b=0x53; IND16Y  { local val:1 = *:1 IND16Y; local c:1 = C_flag; adcFlags(A, val, c); A = A + val + c; setNZ8(A); }
+:ADCA IND16Z    is op8=0x17; op8b=0x63; IND16Z  { local val:1 = *:1 IND16Z; local c:1 = C_flag; adcFlags(A, val, c); A = A + val + c; setNZ8(A); }
+:ADCA EXT16     is op8=0x17; op8b=0x73; EXT16   { local val:1 = *:1 EXT16;  local c:1 = C_flag; adcFlags(A, val, c); A = A + val + c; setNZ8(A); }
+:ADCA EOFFX     is op8=0x27; op8b=0x43; EOFFX   { local val:1 = *:1 EOFFX;  local c:1 = C_flag; adcFlags(A, val, c); A = A + val + c; setNZ8(A); }
+:ADCA EOFFY     is op8=0x27; op8b=0x53; EOFFY   { local val:1 = *:1 EOFFY;  local c:1 = C_flag; adcFlags(A, val, c); A = A + val + c; setNZ8(A); }
+:ADCA EOFFZ     is op8=0x27; op8b=0x63; EOFFZ   { local val:1 = *:1 EOFFZ;  local c:1 = C_flag; adcFlags(A, val, c); A = A + val + c; setNZ8(A); }
 
 # = LDAA: (M) => A =
 :LDAA IND8X     is op8=0x45; IND8X     { A = *:1 IND8X; setNZ8(A); V_flag = 0; }
@@ -547,24 +588,24 @@ IND20Z: ext20_bank^":"^ext20_addr^",Z"  is ext20_pad=0 & ext20_bank & ext20_addr
 :ADDB EOFFZ     is op8=0x27; op8b=0xE1; EOFFZ   { local val:1 = *:1 EOFFZ;  addFlags(B, val); B = B + val; setNZ8(B); }
 
 # = SBCB =
-:SBCB IND8X     is op8=0xC2; IND8X     { local val:1 = *:1 IND8X; local c:1 = C_flag; subFlags(B, val+c); B = B - val - c; setNZ8(B); }
-:SBCB IND8Y     is op8=0xD2; IND8Y     { local val:1 = *:1 IND8Y; local c:1 = C_flag; subFlags(B, val+c); B = B - val - c; setNZ8(B); }
-:SBCB IND8Z     is op8=0xE2; IND8Z     { local val:1 = *:1 IND8Z; local c:1 = C_flag; subFlags(B, val+c); B = B - val - c; setNZ8(B); }
-:SBCB "#"^imm8  is op8=0xF2; imm8      { local c:1 = C_flag; subFlags(B, imm8+c); B = B - imm8 - c; setNZ8(B); }
-:SBCB IND16X    is op8=0x17; op8b=0xC2; IND16X  { local val:1 = *:1 IND16X; local c:1 = C_flag; subFlags(B, val+c); B = B - val - c; setNZ8(B); }
-:SBCB IND16Y    is op8=0x17; op8b=0xD2; IND16Y  { local val:1 = *:1 IND16Y; local c:1 = C_flag; subFlags(B, val+c); B = B - val - c; setNZ8(B); }
-:SBCB IND16Z    is op8=0x17; op8b=0xE2; IND16Z  { local val:1 = *:1 IND16Z; local c:1 = C_flag; subFlags(B, val+c); B = B - val - c; setNZ8(B); }
-:SBCB EXT16     is op8=0x17; op8b=0xF2; EXT16   { local val:1 = *:1 EXT16;  local c:1 = C_flag; subFlags(B, val+c); B = B - val - c; setNZ8(B); }
+:SBCB IND8X     is op8=0xC2; IND8X     { local val:1 = *:1 IND8X; local c:1 = C_flag; sbcFlags(B, val, c); B = B - val - c; setNZ8(B); }
+:SBCB IND8Y     is op8=0xD2; IND8Y     { local val:1 = *:1 IND8Y; local c:1 = C_flag; sbcFlags(B, val, c); B = B - val - c; setNZ8(B); }
+:SBCB IND8Z     is op8=0xE2; IND8Z     { local val:1 = *:1 IND8Z; local c:1 = C_flag; sbcFlags(B, val, c); B = B - val - c; setNZ8(B); }
+:SBCB "#"^imm8  is op8=0xF2; imm8      { local c:1 = C_flag; sbcFlags(B, imm8, c); B = B - imm8 - c; setNZ8(B); }
+:SBCB IND16X    is op8=0x17; op8b=0xC2; IND16X  { local val:1 = *:1 IND16X; local c:1 = C_flag; sbcFlags(B, val, c); B = B - val - c; setNZ8(B); }
+:SBCB IND16Y    is op8=0x17; op8b=0xD2; IND16Y  { local val:1 = *:1 IND16Y; local c:1 = C_flag; sbcFlags(B, val, c); B = B - val - c; setNZ8(B); }
+:SBCB IND16Z    is op8=0x17; op8b=0xE2; IND16Z  { local val:1 = *:1 IND16Z; local c:1 = C_flag; sbcFlags(B, val, c); B = B - val - c; setNZ8(B); }
+:SBCB EXT16     is op8=0x17; op8b=0xF2; EXT16   { local val:1 = *:1 EXT16;  local c:1 = C_flag; sbcFlags(B, val, c); B = B - val - c; setNZ8(B); }
 
 # = ADCB =
-:ADCB IND8X     is op8=0xC3; IND8X     { local val:1 = *:1 IND8X; local c:1 = C_flag; addFlags(B, val+c); B = B + val + c; setNZ8(B); }
-:ADCB IND8Y     is op8=0xD3; IND8Y     { local val:1 = *:1 IND8Y; local c:1 = C_flag; addFlags(B, val+c); B = B + val + c; setNZ8(B); }
-:ADCB IND8Z     is op8=0xE3; IND8Z     { local val:1 = *:1 IND8Z; local c:1 = C_flag; addFlags(B, val+c); B = B + val + c; setNZ8(B); }
-:ADCB "#"^imm8  is op8=0xF3; imm8      { local c:1 = C_flag; addFlags(B, imm8+c); B = B + imm8 + c; setNZ8(B); }
-:ADCB IND16X    is op8=0x17; op8b=0xC3; IND16X  { local val:1 = *:1 IND16X; local c:1 = C_flag; addFlags(B, val+c); B = B + val + c; setNZ8(B); }
-:ADCB IND16Y    is op8=0x17; op8b=0xD3; IND16Y  { local val:1 = *:1 IND16Y; local c:1 = C_flag; addFlags(B, val+c); B = B + val + c; setNZ8(B); }
-:ADCB IND16Z    is op8=0x17; op8b=0xE3; IND16Z  { local val:1 = *:1 IND16Z; local c:1 = C_flag; addFlags(B, val+c); B = B + val + c; setNZ8(B); }
-:ADCB EXT16     is op8=0x17; op8b=0xF3; EXT16   { local val:1 = *:1 EXT16;  local c:1 = C_flag; addFlags(B, val+c); B = B + val + c; setNZ8(B); }
+:ADCB IND8X     is op8=0xC3; IND8X     { local val:1 = *:1 IND8X; local c:1 = C_flag; adcFlags(B, val, c); B = B + val + c; setNZ8(B); }
+:ADCB IND8Y     is op8=0xD3; IND8Y     { local val:1 = *:1 IND8Y; local c:1 = C_flag; adcFlags(B, val, c); B = B + val + c; setNZ8(B); }
+:ADCB IND8Z     is op8=0xE3; IND8Z     { local val:1 = *:1 IND8Z; local c:1 = C_flag; adcFlags(B, val, c); B = B + val + c; setNZ8(B); }
+:ADCB "#"^imm8  is op8=0xF3; imm8      { local c:1 = C_flag; adcFlags(B, imm8, c); B = B + imm8 + c; setNZ8(B); }
+:ADCB IND16X    is op8=0x17; op8b=0xC3; IND16X  { local val:1 = *:1 IND16X; local c:1 = C_flag; adcFlags(B, val, c); B = B + val + c; setNZ8(B); }
+:ADCB IND16Y    is op8=0x17; op8b=0xD3; IND16Y  { local val:1 = *:1 IND16Y; local c:1 = C_flag; adcFlags(B, val, c); B = B + val + c; setNZ8(B); }
+:ADCB IND16Z    is op8=0x17; op8b=0xE3; IND16Z  { local val:1 = *:1 IND16Z; local c:1 = C_flag; adcFlags(B, val, c); B = B + val + c; setNZ8(B); }
+:ADCB EXT16     is op8=0x17; op8b=0xF3; EXT16   { local val:1 = *:1 EXT16;  local c:1 = C_flag; adcFlags(B, val, c); B = B + val + c; setNZ8(B); }
 
 # = LDAB =
 :LDAB IND8X     is op8=0xC5; IND8X     { B = *:1 IND8X; setNZ8(B); V_flag = 0; }
@@ -678,32 +719,32 @@ IND20Z: ext20_bank^":"^ext20_addr^",Z"  is ext20_pad=0 & ext20_bank & ext20_addr
 :ADDD EOFFZ     is op8=0x27; op8b=0xA1; EOFFZ   { local val:2 = *:2 EOFFZ;  addFlags16(D, val); D = D + val; setNZ16(D); }
 
 # = SBCD: (D) - (M:M+1) - C => D =
-:SBCD IND8X     is op8=0x82; IND8X     { local val:2 = *:2 IND8X; local c:2 = zext(C_flag); subFlags16(D, val+c); D = D - val - c; setNZ16(D); }
-:SBCD IND8Y     is op8=0x92; IND8Y     { local val:2 = *:2 IND8Y; local c:2 = zext(C_flag); subFlags16(D, val+c); D = D - val - c; setNZ16(D); }
-:SBCD IND8Z     is op8=0xA2; IND8Z     { local val:2 = *:2 IND8Z; local c:2 = zext(C_flag); subFlags16(D, val+c); D = D - val - c; setNZ16(D); }
-:SBCD "#"^imm16 is op8=0x37; op8b=0xB2; imm16  { local val:2 = imm16; local c:2 = zext(C_flag); subFlags16(D, val+c); D = D - val - c; setNZ16(D); }
-:SBCD IND16X    is op8=0x37; op8b=0xC2; IND16X  { local val:2 = *:2 IND16X; local c:2 = zext(C_flag); subFlags16(D, val+c); D = D - val - c; setNZ16(D); }
-:SBCD IND16Y    is op8=0x37; op8b=0xD2; IND16Y  { local val:2 = *:2 IND16Y; local c:2 = zext(C_flag); subFlags16(D, val+c); D = D - val - c; setNZ16(D); }
-:SBCD IND16Z    is op8=0x37; op8b=0xE2; IND16Z  { local val:2 = *:2 IND16Z; local c:2 = zext(C_flag); subFlags16(D, val+c); D = D - val - c; setNZ16(D); }
-:SBCD EXT16     is op8=0x37; op8b=0xF2; EXT16   { local val:2 = *:2 EXT16;  local c:2 = zext(C_flag); subFlags16(D, val+c); D = D - val - c; setNZ16(D); }
-:SBCD EOFFX     is op8=0x27; op8b=0x82; EOFFX   { local val:2 = *:2 EOFFX;  local c:2 = zext(C_flag); subFlags16(D, val+c); D = D - val - c; setNZ16(D); }
-:SBCD EOFFY     is op8=0x27; op8b=0x92; EOFFY   { local val:2 = *:2 EOFFY;  local c:2 = zext(C_flag); subFlags16(D, val+c); D = D - val - c; setNZ16(D); }
-:SBCD EOFFZ     is op8=0x27; op8b=0xA2; EOFFZ   { local val:2 = *:2 EOFFZ;  local c:2 = zext(C_flag); subFlags16(D, val+c); D = D - val - c; setNZ16(D); }
+:SBCD IND8X     is op8=0x82; IND8X     { local val:2 = *:2 IND8X; local c:2 = zext(C_flag); sbcFlags16(D, val, c); D = D - val - c; setNZ16(D); }
+:SBCD IND8Y     is op8=0x92; IND8Y     { local val:2 = *:2 IND8Y; local c:2 = zext(C_flag); sbcFlags16(D, val, c); D = D - val - c; setNZ16(D); }
+:SBCD IND8Z     is op8=0xA2; IND8Z     { local val:2 = *:2 IND8Z; local c:2 = zext(C_flag); sbcFlags16(D, val, c); D = D - val - c; setNZ16(D); }
+:SBCD "#"^imm16 is op8=0x37; op8b=0xB2; imm16  { local val:2 = imm16; local c:2 = zext(C_flag); sbcFlags16(D, val, c); D = D - val - c; setNZ16(D); }
+:SBCD IND16X    is op8=0x37; op8b=0xC2; IND16X  { local val:2 = *:2 IND16X; local c:2 = zext(C_flag); sbcFlags16(D, val, c); D = D - val - c; setNZ16(D); }
+:SBCD IND16Y    is op8=0x37; op8b=0xD2; IND16Y  { local val:2 = *:2 IND16Y; local c:2 = zext(C_flag); sbcFlags16(D, val, c); D = D - val - c; setNZ16(D); }
+:SBCD IND16Z    is op8=0x37; op8b=0xE2; IND16Z  { local val:2 = *:2 IND16Z; local c:2 = zext(C_flag); sbcFlags16(D, val, c); D = D - val - c; setNZ16(D); }
+:SBCD EXT16     is op8=0x37; op8b=0xF2; EXT16   { local val:2 = *:2 EXT16;  local c:2 = zext(C_flag); sbcFlags16(D, val, c); D = D - val - c; setNZ16(D); }
+:SBCD EOFFX     is op8=0x27; op8b=0x82; EOFFX   { local val:2 = *:2 EOFFX;  local c:2 = zext(C_flag); sbcFlags16(D, val, c); D = D - val - c; setNZ16(D); }
+:SBCD EOFFY     is op8=0x27; op8b=0x92; EOFFY   { local val:2 = *:2 EOFFY;  local c:2 = zext(C_flag); sbcFlags16(D, val, c); D = D - val - c; setNZ16(D); }
+:SBCD EOFFZ     is op8=0x27; op8b=0xA2; EOFFZ   { local val:2 = *:2 EOFFZ;  local c:2 = zext(C_flag); sbcFlags16(D, val, c); D = D - val - c; setNZ16(D); }
 
 # = ADCD: (D) + (M:M+1) + C => D =
-:ADCD IND8X     is op8=0x83; IND8X     { local val:2 = *:2 IND8X; local c:2 = zext(C_flag); addFlags16(D, val+c); D = D + val + c; setNZ16(D); }
-:ADCD IND8Y     is op8=0x93; IND8Y     { local val:2 = *:2 IND8Y; local c:2 = zext(C_flag); addFlags16(D, val+c); D = D + val + c; setNZ16(D); }
-:ADCD IND8Z     is op8=0xA3; IND8Z     { local val:2 = *:2 IND8Z; local c:2 = zext(C_flag); addFlags16(D, val+c); D = D + val + c; setNZ16(D); }
-:ADCD "#"^imm16 is op8=0x37; op8b=0xB3; imm16  { local val:2 = imm16; local c:2 = zext(C_flag); addFlags16(D, val+c); D = D + val + c; setNZ16(D); }
-:ADCD IND16X    is op8=0x37; op8b=0xC3; IND16X  { local val:2 = *:2 IND16X; local c:2 = zext(C_flag); addFlags16(D, val+c); D = D + val + c; setNZ16(D); }
-:ADCD IND16Y    is op8=0x37; op8b=0xD3; IND16Y  { local val:2 = *:2 IND16Y; local c:2 = zext(C_flag); addFlags16(D, val+c); D = D + val + c; setNZ16(D); }
-:ADCD IND16Z    is op8=0x37; op8b=0xE3; IND16Z  { local val:2 = *:2 IND16Z; local c:2 = zext(C_flag); addFlags16(D, val+c); D = D + val + c; setNZ16(D); }
-:ADCD EXT16     is op8=0x37; op8b=0xF3; EXT16   { local val:2 = *:2 EXT16;  local c:2 = zext(C_flag); addFlags16(D, val+c); D = D + val + c; setNZ16(D); }
+:ADCD IND8X     is op8=0x83; IND8X     { local val:2 = *:2 IND8X; local c:2 = zext(C_flag); adcFlags16(D, val, c); D = D + val + c; setNZ16(D); }
+:ADCD IND8Y     is op8=0x93; IND8Y     { local val:2 = *:2 IND8Y; local c:2 = zext(C_flag); adcFlags16(D, val, c); D = D + val + c; setNZ16(D); }
+:ADCD IND8Z     is op8=0xA3; IND8Z     { local val:2 = *:2 IND8Z; local c:2 = zext(C_flag); adcFlags16(D, val, c); D = D + val + c; setNZ16(D); }
+:ADCD "#"^imm16 is op8=0x37; op8b=0xB3; imm16  { local val:2 = imm16; local c:2 = zext(C_flag); adcFlags16(D, val, c); D = D + val + c; setNZ16(D); }
+:ADCD IND16X    is op8=0x37; op8b=0xC3; IND16X  { local val:2 = *:2 IND16X; local c:2 = zext(C_flag); adcFlags16(D, val, c); D = D + val + c; setNZ16(D); }
+:ADCD IND16Y    is op8=0x37; op8b=0xD3; IND16Y  { local val:2 = *:2 IND16Y; local c:2 = zext(C_flag); adcFlags16(D, val, c); D = D + val + c; setNZ16(D); }
+:ADCD IND16Z    is op8=0x37; op8b=0xE3; IND16Z  { local val:2 = *:2 IND16Z; local c:2 = zext(C_flag); adcFlags16(D, val, c); D = D + val + c; setNZ16(D); }
+:ADCD EXT16     is op8=0x37; op8b=0xF3; EXT16   { local val:2 = *:2 EXT16;  local c:2 = zext(C_flag); adcFlags16(D, val, c); D = D + val + c; setNZ16(D); }
 
 # = ADCD E,offset =
-:ADCD EOFFX     is op8=0x27; op8b=0x83; EOFFX   { local val:2 = *:2 EOFFX;  local c:2 = zext(C_flag); addFlags16(D, val+c); D = D + val + c; setNZ16(D); }
-:ADCD EOFFY     is op8=0x27; op8b=0x93; EOFFY   { local val:2 = *:2 EOFFY;  local c:2 = zext(C_flag); addFlags16(D, val+c); D = D + val + c; setNZ16(D); }
-:ADCD EOFFZ     is op8=0x27; op8b=0xA3; EOFFZ   { local val:2 = *:2 EOFFZ;  local c:2 = zext(C_flag); addFlags16(D, val+c); D = D + val + c; setNZ16(D); }
+:ADCD EOFFX     is op8=0x27; op8b=0x83; EOFFX   { local val:2 = *:2 EOFFX;  local c:2 = zext(C_flag); adcFlags16(D, val, c); D = D + val + c; setNZ16(D); }
+:ADCD EOFFY     is op8=0x27; op8b=0x93; EOFFY   { local val:2 = *:2 EOFFY;  local c:2 = zext(C_flag); adcFlags16(D, val, c); D = D + val + c; setNZ16(D); }
+:ADCD EOFFZ     is op8=0x27; op8b=0xA3; EOFFZ   { local val:2 = *:2 EOFFZ;  local c:2 = zext(C_flag); adcFlags16(D, val, c); D = D + val + c; setNZ16(D); }
 
 
 # = LDD: (M:M+1) => D =
@@ -1157,8 +1198,8 @@ IND20Z: ext20_bank^":"^ext20_addr^",Z"  is ext20_pad=0 & ext20_bank & ext20_addr
 :MUL    is op8=0x37; op8b=0x24  { D = zext(A:1) * zext(B:1); C_flag = D[7,1]; }
 
 # = EMUL / EMULS: Unsigned/Signed 16x16 => 32 multiply =
-:EMUL   is op8=0x37; op8b=0x25  { local res:4 = zext(E:2) * zext(D:2); E = res[16,16]; D = res[0,16]; C_flag = D[15,1]; setNZ16(D); }
-:EMULS  is op8=0x37; op8b=0x26  { local res:4 = sext(E:2) * sext(D:2); E = res[16,16]; D = res[0,16]; setNZ16(D); }
+:EMUL   is op8=0x37; op8b=0x25  { local res:4 = zext(E:2) * zext(D:2); E = res[16,16]; D = res[0,16]; setMulFlags(res); }
+:EMULS  is op8=0x37; op8b=0x26  { local res:4 = sext(E:2) * sext(D:2); E = res[16,16]; D = res[0,16]; setMulFlags(res); }
 
 # = EDIV / EDIVS =
 :EDIV   is op8=0x37; op8b=0x28  {
@@ -1171,7 +1212,7 @@ IND20Z: ext20_bank^":"^ext20_addr^",Z"  is ext20_pad=0 & ext20_bank & ext20_addr
     D = rem:2;
     setNZ16(IX);
     V_flag = (quot > 0xFFFF);
-    C_flag = 0;
+    C_flag = ((rem << 1) >= divisor);    # rounding carry
     goto <done>;
     <divzero>
     C_flag = 1;
@@ -1189,7 +1230,13 @@ IND20Z: ext20_bank^":"^ext20_addr^",Z"  is ext20_pad=0 & ext20_bank & ext20_addr
     D = rem:2;
     setNZ16(IX);
     V_flag = (quot s> 0x7FFF) | (quot s< -32768);
-    C_flag = 0;
+    # Rounding carry. The manual gives "2 * remainder >= divisor" without saying how
+    # signs are treated; magnitudes are compared here, i.e. round half away from 0.
+    local rneg:4 = zext(rem s< 0);
+    local dneg:4 = zext(divisor s< 0);
+    local rmag:4 = (rem ^ (-rneg)) + rneg;
+    local dmag:4 = (divisor ^ (-dneg)) + dneg;
+    C_flag = ((rmag << 1) >= dmag);
     goto <done>;
     <divzero>
     C_flag = 1;
@@ -1214,19 +1261,21 @@ IND20Z: ext20_bank^":"^ext20_addr^",Z"  is ext20_pad=0 & ext20_bank & ext20_addr
 
 # = FDIV =
 :FDIV   is op8=0x37; op8b=0x2B  {
+    # V and C describe the operands, so take them before IX/D are overwritten.
+    V_flag = (D >= IX);
+    C_flag = (IX == 0);
+    if (D >= IX) goto <overflow>;        # includes IX == 0
     local dividend:4 = zext(D:2) << 16;
     local divisor:4 = zext(IX:2);
-    if (divisor == 0) goto <divzero>;
     local quot:4 = dividend / divisor;
     local rem:4 = dividend % divisor;
     IX = quot:2;
     D = rem:2;
-    V_flag = (D >= IX);
-    C_flag = 0;
     goto <done>;
-    <divzero>
-    C_flag = 1;
+    <overflow>
+    IX = 0xFFFF;                         # D is indeterminate; left unchanged
     <done>
+    Z_flag = (IX == 0);
 }
 
 # = DAA =
@@ -1507,6 +1556,9 @@ IND20Z: ext20_bank^":"^ext20_addr^",Z"  is ext20_pad=0 & ext20_bank & ext20_addr
     prod = prod << 1;
     E = prod[16,16];
     D = prod[0,16];
+    setMulFlags(prod);
+    # Only (-1.0)^2 overflows, and only it can produce $80000000.
+    V_flag = (prod == 0x80000000);
 }
 
 # = ACE: Add E to AM =
@@ -1722,14 +1774,14 @@ IND20Z: ext20_bank^":"^ext20_addr^",Z"  is ext20_pad=0 & ext20_bank & ext20_addr
 # ============================================================================
 
 # = SBCB E,offset =
-:SBCB EOFFX     is op8=0x27; op8b=0xC2; EOFFX   { local val:1 = *:1 EOFFX;  local c:1 = C_flag; subFlags(B, val+c); B = B - val - c; setNZ8(B); }
-:SBCB EOFFY     is op8=0x27; op8b=0xD2; EOFFY   { local val:1 = *:1 EOFFY;  local c:1 = C_flag; subFlags(B, val+c); B = B - val - c; setNZ8(B); }
-:SBCB EOFFZ     is op8=0x27; op8b=0xE2; EOFFZ   { local val:1 = *:1 EOFFZ;  local c:1 = C_flag; subFlags(B, val+c); B = B - val - c; setNZ8(B); }
+:SBCB EOFFX     is op8=0x27; op8b=0xC2; EOFFX   { local val:1 = *:1 EOFFX;  local c:1 = C_flag; sbcFlags(B, val, c); B = B - val - c; setNZ8(B); }
+:SBCB EOFFY     is op8=0x27; op8b=0xD2; EOFFY   { local val:1 = *:1 EOFFY;  local c:1 = C_flag; sbcFlags(B, val, c); B = B - val - c; setNZ8(B); }
+:SBCB EOFFZ     is op8=0x27; op8b=0xE2; EOFFZ   { local val:1 = *:1 EOFFZ;  local c:1 = C_flag; sbcFlags(B, val, c); B = B - val - c; setNZ8(B); }
 
 # = ADCB E,offset =
-:ADCB EOFFX     is op8=0x27; op8b=0xC3; EOFFX   { local val:1 = *:1 EOFFX;  local c:1 = C_flag; addFlags(B, val+c); B = B + val + c; setNZ8(B); }
-:ADCB EOFFY     is op8=0x27; op8b=0xD3; EOFFY   { local val:1 = *:1 EOFFY;  local c:1 = C_flag; addFlags(B, val+c); B = B + val + c; setNZ8(B); }
-:ADCB EOFFZ     is op8=0x27; op8b=0xE3; EOFFZ   { local val:1 = *:1 EOFFZ;  local c:1 = C_flag; addFlags(B, val+c); B = B + val + c; setNZ8(B); }
+:ADCB EOFFX     is op8=0x27; op8b=0xC3; EOFFX   { local val:1 = *:1 EOFFX;  local c:1 = C_flag; adcFlags(B, val, c); B = B + val + c; setNZ8(B); }
+:ADCB EOFFY     is op8=0x27; op8b=0xD3; EOFFY   { local val:1 = *:1 EOFFY;  local c:1 = C_flag; adcFlags(B, val, c); B = B + val + c; setNZ8(B); }
+:ADCB EOFFZ     is op8=0x27; op8b=0xE3; EOFFZ   { local val:1 = *:1 EOFFZ;  local c:1 = C_flag; adcFlags(B, val, c); B = B + val + c; setNZ8(B); }
 
 # = EORB E,offset =
 :EORB EOFFX     is op8=0x27; op8b=0xC4; EOFFX   { B = B ^ (*:1 EOFFX);  setNZ8(B); V_flag = 0; }
@@ -1777,7 +1829,7 @@ IND20Z: ext20_bank^":"^ext20_addr^",Z"  is ext20_pad=0 & ext20_bank & ext20_addr
 # BCLR IND8,X: 17 08 mm ff
 :BCLR imm8_2^",X,#"^mask8  is op8=0x17; op8b=0x08; mask8; imm8_2 {
     local off:1 = imm8_2;
-    local ea:3 = (zext(XK:1) << 16) | zext(IX + zext(off));
+    local ea:3 = ((zext(XK:1) << 16) + zext(IX:2) + zext(off)) & 0xFFFFF;
     local val:1 = *:1 ea;
     local m:1 = mask8;
     val = val & (~m);
@@ -1788,7 +1840,7 @@ IND20Z: ext20_bank^":"^ext20_addr^",Z"  is ext20_pad=0 & ext20_bank & ext20_addr
 # BCLR IND8,Y: 17 18 mm ff
 :BCLR imm8_2^",Y,#"^mask8  is op8=0x17; op8b=0x18; mask8; imm8_2 {
     local off:1 = imm8_2;
-    local ea:3 = (zext(YK:1) << 16) | zext(IY + zext(off));
+    local ea:3 = ((zext(YK:1) << 16) + zext(IY:2) + zext(off)) & 0xFFFFF;
     local val:1 = *:1 ea;
     local m:1 = mask8;
     val = val & (~m);
@@ -1800,7 +1852,7 @@ IND20Z: ext20_bank^":"^ext20_addr^",Z"  is ext20_pad=0 & ext20_bank & ext20_addr
 :BCLR imm8_2^",Z,#"^mask8  is op8=0x17; op8b=0x28; mask8; imm8_2 & ctxZK{
     local bank:1 = ctxZK;
     local off:1 = imm8_2;
-    local ea:3 = (zext(bank) << 16) | zext(IZ + zext(off));
+    local ea:3 = ((zext(bank) << 16) + zext(IZ:2) + zext(off)) & 0xFFFFF;
     local val:1 = *:1 ea;
     local m:1 = mask8;
     val = val & (~m);
@@ -1811,7 +1863,7 @@ IND20Z: ext20_bank^":"^ext20_addr^",Z"  is ext20_pad=0 & ext20_bank & ext20_addr
 # BCLR IND16,X: 08 mm gggg
 :BCLR simm16^",X,#"^mask8  is op8=0x08; mask8; simm16 {
     local off:2 = simm16;
-    local ea:3 = (zext(XK:1) << 16) | zext(IX + off);
+    local ea:3 = ((zext(XK:1) << 16) + zext(IX:2) + sext(off)) & 0xFFFFF;
     local val:1 = *:1 ea;
     local m:1 = mask8;
     val = val & (~m);
@@ -1822,7 +1874,7 @@ IND20Z: ext20_bank^":"^ext20_addr^",Z"  is ext20_pad=0 & ext20_bank & ext20_addr
 # BCLR IND16,Y: 18 mm gggg
 :BCLR simm16^",Y,#"^mask8  is op8=0x18; mask8; simm16 {
     local off:2 = simm16;
-    local ea:3 = (zext(YK:1) << 16) | zext(IY + off);
+    local ea:3 = ((zext(YK:1) << 16) + zext(IY:2) + sext(off)) & 0xFFFFF;
     local val:1 = *:1 ea;
     local m:1 = mask8;
     val = val & (~m);
@@ -1834,7 +1886,7 @@ IND20Z: ext20_bank^":"^ext20_addr^",Z"  is ext20_pad=0 & ext20_bank & ext20_addr
 :BCLR simm16^",Z,#"^mask8  is op8=0x28; mask8; simm16 & ctxZK{
     local bank:1 = ctxZK;
     local off:2 = simm16;
-    local ea:3 = (zext(bank) << 16) | zext(IZ + off);
+    local ea:3 = ((zext(bank) << 16) + zext(IZ:2) + sext(off)) & 0xFFFFF;
     local val:1 = *:1 ea;
     local m:1 = mask8;
     val = val & (~m);
@@ -1864,7 +1916,7 @@ IND20Z: ext20_bank^":"^ext20_addr^",Z"  is ext20_pad=0 & ext20_bank & ext20_addr
 # BSET IND8,X: 17 09 mm ff
 :BSET imm8_2^",X,#"^mask8  is op8=0x17; op8b=0x09; mask8; imm8_2 {
     local off:1 = imm8_2;
-    local ea:3 = (zext(XK:1) << 16) | zext(IX + zext(off));
+    local ea:3 = ((zext(XK:1) << 16) + zext(IX:2) + zext(off)) & 0xFFFFF;
     local val:1 = *:1 ea;
     local m:1 = mask8;
     val = val | m;
@@ -1875,7 +1927,7 @@ IND20Z: ext20_bank^":"^ext20_addr^",Z"  is ext20_pad=0 & ext20_bank & ext20_addr
 # BSET IND8,Y: 17 19 mm ff
 :BSET imm8_2^",Y,#"^mask8  is op8=0x17; op8b=0x19; mask8; imm8_2 {
     local off:1 = imm8_2;
-    local ea:3 = (zext(YK:1) << 16) | zext(IY + zext(off));
+    local ea:3 = ((zext(YK:1) << 16) + zext(IY:2) + zext(off)) & 0xFFFFF;
     local val:1 = *:1 ea;
     local m:1 = mask8;
     val = val | m;
@@ -1887,7 +1939,7 @@ IND20Z: ext20_bank^":"^ext20_addr^",Z"  is ext20_pad=0 & ext20_bank & ext20_addr
 :BSET imm8_2^",Z,#"^mask8  is op8=0x17; op8b=0x29; mask8; imm8_2 & ctxZK{
     local bank:1 = ctxZK;
     local off:1 = imm8_2;
-    local ea:3 = (zext(bank) << 16) | zext(IZ + zext(off));
+    local ea:3 = ((zext(bank) << 16) + zext(IZ:2) + zext(off)) & 0xFFFFF;
     local val:1 = *:1 ea;
     local m:1 = mask8;
     val = val | m;
@@ -1898,7 +1950,7 @@ IND20Z: ext20_bank^":"^ext20_addr^",Z"  is ext20_pad=0 & ext20_bank & ext20_addr
 # BSET IND16,X: 09 mm gggg
 :BSET simm16^",X,#"^mask8  is op8=0x09; mask8; simm16 {
     local off:2 = simm16;
-    local ea:3 = (zext(XK:1) << 16) | zext(IX + off);
+    local ea:3 = ((zext(XK:1) << 16) + zext(IX:2) + sext(off)) & 0xFFFFF;
     local val:1 = *:1 ea;
     local m:1 = mask8;
     val = val | m;
@@ -1909,7 +1961,7 @@ IND20Z: ext20_bank^":"^ext20_addr^",Z"  is ext20_pad=0 & ext20_bank & ext20_addr
 # BSET IND16,Y: 19 mm gggg
 :BSET simm16^",Y,#"^mask8  is op8=0x19; mask8; simm16 {
     local off:2 = simm16;
-    local ea:3 = (zext(YK:1) << 16) | zext(IY + off);
+    local ea:3 = ((zext(YK:1) << 16) + zext(IY:2) + sext(off)) & 0xFFFFF;
     local val:1 = *:1 ea;
     local m:1 = mask8;
     val = val | m;
@@ -1921,7 +1973,7 @@ IND20Z: ext20_bank^":"^ext20_addr^",Z"  is ext20_pad=0 & ext20_bank & ext20_addr
 :BSET simm16^",Z,#"^mask8  is op8=0x29; mask8; simm16 & ctxZK{
     local bank:1 = ctxZK;
     local off:2 = simm16;
-    local ea:3 = (zext(bank) << 16) | zext(IZ + off);
+    local ea:3 = ((zext(bank) << 16) + zext(IZ:2) + sext(off)) & 0xFFFFF;
     local val:1 = *:1 ea;
     local m:1 = mask8;
     val = val | m;
@@ -1952,7 +2004,7 @@ IND20Z: ext20_bank^":"^ext20_addr^",Z"  is ext20_pad=0 & ext20_bank & ext20_addr
 
 # BCLRW IND16,X: 27 08 gggg mmmm
 :BCLRW simm16^",X,#"^imm16_2  is op8=0x27; op8b=0x08; simm16; imm16_2 {
-    local ea:3 = (zext(XK:1) << 16) | zext(IX + simm16);
+    local ea:3 = ((zext(XK:1) << 16) + zext(IX:2) + sext(simm16:2)) & 0xFFFFF;
     local val:2 = *:2 ea;
     val = val & (~imm16_2);
     *:2 ea = val;
@@ -1961,7 +2013,7 @@ IND20Z: ext20_bank^":"^ext20_addr^",Z"  is ext20_pad=0 & ext20_bank & ext20_addr
 
 # BCLRW IND16,Y: 27 18 gggg mmmm
 :BCLRW simm16^",Y,#"^imm16_2  is op8=0x27; op8b=0x18; simm16; imm16_2 {
-    local ea:3 = (zext(YK:1) << 16) | zext(IY + simm16);
+    local ea:3 = ((zext(YK:1) << 16) + zext(IY:2) + sext(simm16:2)) & 0xFFFFF;
     local val:2 = *:2 ea;
     val = val & (~imm16_2);
     *:2 ea = val;
@@ -1971,7 +2023,7 @@ IND20Z: ext20_bank^":"^ext20_addr^",Z"  is ext20_pad=0 & ext20_bank & ext20_addr
 # BCLRW IND16,Z: 27 28 gggg mmmm
 :BCLRW simm16^",Z,#"^imm16_2  is op8=0x27; op8b=0x28; simm16; imm16_2 & ctxZK{
     local bank:1 = ctxZK;
-    local ea:3 = (zext(bank) << 16) | zext(IZ + simm16);
+    local ea:3 = ((zext(bank) << 16) + zext(IZ:2) + sext(simm16:2)) & 0xFFFFF;
     local val:2 = *:2 ea;
     val = val & (~imm16_2);
     *:2 ea = val;
@@ -1997,7 +2049,7 @@ IND20Z: ext20_bank^":"^ext20_addr^",Z"  is ext20_pad=0 & ext20_bank & ext20_addr
 
 # BSETW IND16,X: 27 09 gggg mmmm
 :BSETW simm16^",X,#"^imm16_2  is op8=0x27; op8b=0x09; simm16; imm16_2 {
-    local ea:3 = (zext(XK:1) << 16) | zext(IX + simm16);
+    local ea:3 = ((zext(XK:1) << 16) + zext(IX:2) + sext(simm16:2)) & 0xFFFFF;
     local val:2 = *:2 ea;
     val = val | imm16_2;
     *:2 ea = val;
@@ -2006,7 +2058,7 @@ IND20Z: ext20_bank^":"^ext20_addr^",Z"  is ext20_pad=0 & ext20_bank & ext20_addr
 
 # BSETW IND16,Y: 27 19 gggg mmmm
 :BSETW simm16^",Y,#"^imm16_2  is op8=0x27; op8b=0x19; simm16; imm16_2 {
-    local ea:3 = (zext(YK:1) << 16) | zext(IY + simm16);
+    local ea:3 = ((zext(YK:1) << 16) + zext(IY:2) + sext(simm16:2)) & 0xFFFFF;
     local val:2 = *:2 ea;
     val = val | imm16_2;
     *:2 ea = val;
@@ -2016,7 +2068,7 @@ IND20Z: ext20_bank^":"^ext20_addr^",Z"  is ext20_pad=0 & ext20_bank & ext20_addr
 # BSETW IND16,Z: 27 29 gggg mmmm
 :BSETW simm16^",Z,#"^imm16_2  is op8=0x27; op8b=0x29; simm16; imm16_2 & ctxZK{
     local bank:1 = ctxZK;
-    local ea:3 = (zext(bank) << 16) | zext(IZ + simm16);
+    local ea:3 = ((zext(bank) << 16) + zext(IZ:2) + sext(simm16:2)) & 0xFFFFF;
     local val:2 = *:2 ea;
     val = val | imm16_2;
     *:2 ea = val;
@@ -2045,7 +2097,7 @@ IND20Z: ext20_bank^":"^ext20_addr^",Z"  is ext20_pad=0 & ext20_bank & ext20_addr
 # BRCLR IND8,X: CB mm ff rr
 :BRCLR imm8_2^",X,#"^mask8, BRREL8  is op8=0xCB; mask8; imm8_2; BRREL8 {
     local off:1 = imm8_2;
-    local ea:3 = (zext(XK:1) << 16) | zext(IX + zext(off));
+    local ea:3 = ((zext(XK:1) << 16) + zext(IX:2) + zext(off)) & 0xFFFFF;
     local val:1 = *:1 ea;
     local m:1 = mask8;
     if ((val & m) == 0) goto BRREL8;
@@ -2054,7 +2106,7 @@ IND20Z: ext20_bank^":"^ext20_addr^",Z"  is ext20_pad=0 & ext20_bank & ext20_addr
 # BRCLR IND8,Y: DB mm ff rr
 :BRCLR imm8_2^",Y,#"^mask8, BRREL8  is op8=0xDB; mask8; imm8_2; BRREL8 {
     local off:1 = imm8_2;
-    local ea:3 = (zext(YK:1) << 16) | zext(IY + zext(off));
+    local ea:3 = ((zext(YK:1) << 16) + zext(IY:2) + zext(off)) & 0xFFFFF;
     local val:1 = *:1 ea;
     local m:1 = mask8;
     if ((val & m) == 0) goto BRREL8;
@@ -2064,7 +2116,7 @@ IND20Z: ext20_bank^":"^ext20_addr^",Z"  is ext20_pad=0 & ext20_bank & ext20_addr
 :BRCLR imm8_2^",Z,#"^mask8, BRREL8  is op8=0xEB; mask8; imm8_2; BRREL8 & ctxZK{
     local bank:1 = ctxZK;
     local off:1 = imm8_2;
-    local ea:3 = (zext(bank) << 16) | zext(IZ + zext(off));
+    local ea:3 = ((zext(bank) << 16) + zext(IZ:2) + zext(off)) & 0xFFFFF;
     local val:1 = *:1 ea;
     local m:1 = mask8;
     if ((val & m) == 0) goto BRREL8;
@@ -2073,7 +2125,7 @@ IND20Z: ext20_bank^":"^ext20_addr^",Z"  is ext20_pad=0 & ext20_bank & ext20_addr
 # BRCLR IND16,X: 0A mm gggg rrrr
 :BRCLR simm16^",X,#"^mask8, BRREL16  is op8=0x0A; mask8; simm16; BRREL16 {
     local off:2 = simm16;
-    local ea:3 = (zext(XK:1) << 16) | zext(IX + off);
+    local ea:3 = ((zext(XK:1) << 16) + zext(IX:2) + sext(off)) & 0xFFFFF;
     local val:1 = *:1 ea;
     local m:1 = mask8;
     if ((val & m) == 0) goto BRREL16;
@@ -2082,7 +2134,7 @@ IND20Z: ext20_bank^":"^ext20_addr^",Z"  is ext20_pad=0 & ext20_bank & ext20_addr
 # BRCLR IND16,Y: 1A mm gggg rrrr
 :BRCLR simm16^",Y,#"^mask8, BRREL16  is op8=0x1A; mask8; simm16; BRREL16 {
     local off:2 = simm16;
-    local ea:3 = (zext(YK:1) << 16) | zext(IY + off);
+    local ea:3 = ((zext(YK:1) << 16) + zext(IY:2) + sext(off)) & 0xFFFFF;
     local val:1 = *:1 ea;
     local m:1 = mask8;
     if ((val & m) == 0) goto BRREL16;
@@ -2092,7 +2144,7 @@ IND20Z: ext20_bank^":"^ext20_addr^",Z"  is ext20_pad=0 & ext20_bank & ext20_addr
 :BRCLR simm16^",Z,#"^mask8, BRREL16  is op8=0x2A; mask8; simm16; BRREL16 & ctxZK{
     local bank:1 = ctxZK;
     local off:2 = simm16;
-    local ea:3 = (zext(bank) << 16) | zext(IZ + off);
+    local ea:3 = ((zext(bank) << 16) + zext(IZ:2) + sext(off)) & 0xFFFFF;
     local val:1 = *:1 ea;
     local m:1 = mask8;
     if ((val & m) == 0) goto BRREL16;
@@ -2118,7 +2170,7 @@ IND20Z: ext20_bank^":"^ext20_addr^",Z"  is ext20_pad=0 & ext20_bank & ext20_addr
 # BRSET IND8,X: 8B mm ff rr
 :BRSET imm8_2^",X,#"^mask8, BRREL8  is op8=0x8B; mask8; imm8_2; BRREL8 {
     local off:1 = imm8_2;
-    local ea:3 = (zext(XK:1) << 16) | zext(IX + zext(off));
+    local ea:3 = ((zext(XK:1) << 16) + zext(IX:2) + zext(off)) & 0xFFFFF;
     local val:1 = *:1 ea;
     local m:1 = mask8;
     if ((val & m) == m) goto BRREL8;
@@ -2127,7 +2179,7 @@ IND20Z: ext20_bank^":"^ext20_addr^",Z"  is ext20_pad=0 & ext20_bank & ext20_addr
 # BRSET IND8,Y: 9B mm ff rr
 :BRSET imm8_2^",Y,#"^mask8, BRREL8  is op8=0x9B; mask8; imm8_2; BRREL8 {
     local off:1 = imm8_2;
-    local ea:3 = (zext(YK:1) << 16) | zext(IY + zext(off));
+    local ea:3 = ((zext(YK:1) << 16) + zext(IY:2) + zext(off)) & 0xFFFFF;
     local val:1 = *:1 ea;
     local m:1 = mask8;
     if ((val & m) == m) goto BRREL8;
@@ -2137,7 +2189,7 @@ IND20Z: ext20_bank^":"^ext20_addr^",Z"  is ext20_pad=0 & ext20_bank & ext20_addr
 :BRSET imm8_2^",Z,#"^mask8, BRREL8  is op8=0xAB; mask8; imm8_2; BRREL8 & ctxZK{
     local bank:1 = ctxZK;
     local off:1 = imm8_2;
-    local ea:3 = (zext(bank) << 16) | zext(IZ + zext(off));
+    local ea:3 = ((zext(bank) << 16) + zext(IZ:2) + zext(off)) & 0xFFFFF;
     local val:1 = *:1 ea;
     local m:1 = mask8;
     if ((val & m) == m) goto BRREL8;
@@ -2146,7 +2198,7 @@ IND20Z: ext20_bank^":"^ext20_addr^",Z"  is ext20_pad=0 & ext20_bank & ext20_addr
 # BRSET IND16,X: 0B mm gggg rrrr
 :BRSET simm16^",X,#"^mask8, BRREL16  is op8=0x0B; mask8; simm16; BRREL16 {
     local off:2 = simm16;
-    local ea:3 = (zext(XK:1) << 16) | zext(IX + off);
+    local ea:3 = ((zext(XK:1) << 16) + zext(IX:2) + sext(off)) & 0xFFFFF;
     local val:1 = *:1 ea;
     local m:1 = mask8;
     if ((val & m) == m) goto BRREL16;
@@ -2155,7 +2207,7 @@ IND20Z: ext20_bank^":"^ext20_addr^",Z"  is ext20_pad=0 & ext20_bank & ext20_addr
 # BRSET IND16,Y: 1B mm gggg rrrr
 :BRSET simm16^",Y,#"^mask8, BRREL16  is op8=0x1B; mask8; simm16; BRREL16 {
     local off:2 = simm16;
-    local ea:3 = (zext(YK:1) << 16) | zext(IY + off);
+    local ea:3 = ((zext(YK:1) << 16) + zext(IY:2) + sext(off)) & 0xFFFFF;
     local val:1 = *:1 ea;
     local m:1 = mask8;
     if ((val & m) == m) goto BRREL16;
@@ -2165,7 +2217,7 @@ IND20Z: ext20_bank^":"^ext20_addr^",Z"  is ext20_pad=0 & ext20_bank & ext20_addr
 :BRSET simm16^",Z,#"^mask8, BRREL16  is op8=0x2B; mask8; simm16; BRREL16 & ctxZK{
     local bank:1 = ctxZK;
     local off:2 = simm16;
-    local ea:3 = (zext(bank) << 16) | zext(IZ + off);
+    local ea:3 = ((zext(bank) << 16) + zext(IZ:2) + sext(off)) & 0xFFFFF;
     local val:1 = *:1 ea;
     local m:1 = mask8;
     if ((val & m) == m) goto BRREL16;
@@ -2190,35 +2242,35 @@ IND20Z: ext20_bank^":"^ext20_addr^",Z"  is ext20_pad=0 & ext20_bank & ext20_addr
 
 :SBCE "#"^imm16   is op8=0x37; op8b=0x32; imm16 {
     local c:2 = zext(C_flag);
-    subFlags16(E, imm16 + c);
+    sbcFlags16(E, imm16, c);
     E = E - imm16 - c;
     setNZ16(E);
 }
 
 :SBCE IND16X      is op8=0x37; op8b=0x42; IND16X {
     local val:2 = *:2 IND16X; local c:2 = zext(C_flag);
-    subFlags16(E, val + c);
+    sbcFlags16(E, val, c);
     E = E - val - c;
     setNZ16(E);
 }
 
 :SBCE IND16Y      is op8=0x37; op8b=0x52; IND16Y {
     local val:2 = *:2 IND16Y; local c:2 = zext(C_flag);
-    subFlags16(E, val + c);
+    sbcFlags16(E, val, c);
     E = E - val - c;
     setNZ16(E);
 }
 
 :SBCE IND16Z      is op8=0x37; op8b=0x62; IND16Z {
     local val:2 = *:2 IND16Z; local c:2 = zext(C_flag);
-    subFlags16(E, val + c);
+    sbcFlags16(E, val, c);
     E = E - val - c;
     setNZ16(E);
 }
 
 :SBCE EXT16        is op8=0x37; op8b=0x72; EXT16 {
     local val:2 = *:2 EXT16; local c:2 = zext(C_flag);
-    subFlags16(E, val + c);
+    sbcFlags16(E, val, c);
     E = E - val - c;
     setNZ16(E);
 }
@@ -2232,35 +2284,35 @@ IND20Z: ext20_bank^":"^ext20_addr^",Z"  is ext20_pad=0 & ext20_bank & ext20_addr
 
 :ADCE "#"^imm16   is op8=0x37; op8b=0x33; imm16 {
     local c:2 = zext(C_flag);
-    addFlags16(E, imm16 + c);
+    adcFlags16(E, imm16, c);
     E = E + imm16 + c;
     setNZ16(E);
 }
 
 :ADCE IND16X      is op8=0x37; op8b=0x43; IND16X {
     local val:2 = *:2 IND16X; local c:2 = zext(C_flag);
-    addFlags16(E, val + c);
+    adcFlags16(E, val, c);
     E = E + val + c;
     setNZ16(E);
 }
 
 :ADCE IND16Y      is op8=0x37; op8b=0x53; IND16Y {
     local val:2 = *:2 IND16Y; local c:2 = zext(C_flag);
-    addFlags16(E, val + c);
+    adcFlags16(E, val, c);
     E = E + val + c;
     setNZ16(E);
 }
 
 :ADCE IND16Z      is op8=0x37; op8b=0x63; IND16Z {
     local val:2 = *:2 IND16Z; local c:2 = zext(C_flag);
-    addFlags16(E, val + c);
+    adcFlags16(E, val, c);
     E = E + val + c;
     setNZ16(E);
 }
 
 :ADCE EXT16        is op8=0x37; op8b=0x73; EXT16 {
     local val:2 = *:2 EXT16; local c:2 = zext(C_flag);
-    addFlags16(E, val + c);
+    adcFlags16(E, val, c);
     E = E + val + c;
     setNZ16(E);
 }

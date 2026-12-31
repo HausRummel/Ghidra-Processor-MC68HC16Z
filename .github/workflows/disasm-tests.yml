@@ -1,7 +1,10 @@
 name: disasm-tests
 
-# Two jobs:
+# Three jobs:
 #   * harness-selfcheck — always runs, no Ghidra: lints/parses the corpus.
+#   * pcode-semantics   — always runs, no Ghidra: executes instruction p-code (via
+#                         pypcode) against models from the CPU16 manual, and checks
+#                         that the committed .sla matches the .slaspec.
 #   * disasm-golden     — manual (workflow_dispatch): downloads a pinned Ghidra,
 #                         installs the module, and runs the real disassembly check.
 # The heavy job is gated because the Ghidra download is ~550 MB.
@@ -28,6 +31,18 @@ jobs:
           python-version: "3.11"
       - name: Lint corpus (no Ghidra)
         run: python3 tests/run_disasm_tests.py --lint
+
+  pcode-semantics:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"   # pypcode 4.x has no 3.11 wheels
+      - name: Run p-code semantics tests
+        run: |
+          pip install -r tests/requirements-pcode.txt
+          python3 tests/run_pcode_tests.py
 
   disasm-golden:
     if: github.event_name == 'workflow_dispatch'

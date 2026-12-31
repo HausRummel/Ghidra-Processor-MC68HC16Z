@@ -23,6 +23,16 @@ bank boundaries, indexed JMP/JSR targets, and that the committed `68HC16.sla` is
 `.slaspec`. **Not** covered: MAC instructions, stack and call/return behavior, division overflow and
 divide-by-zero traps, or anything checked against real silicon.
 
+## Decompiler tests
+
+`run_decomp_tests.py` checks that the decompiler can follow registers saved on the stack across a
+subroutine call, in all three language variants. It guards the stack settings in the `.cspec` files
+and needs an installed module, set up as described below:
+
+```sh
+GHIDRA_INSTALL_DIR=/path/to/ghidra python3 tests/run_decomp_tests.py
+```
+
 ## Disassembly harness
 
 ### Requirements

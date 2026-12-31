@@ -65,6 +65,11 @@
        The CPU16 uses SK:SP for 20-bit stack addressing, but Ghidra
        tracks the 16-bit SP and the extension separately. -->
        
+  <!-- Every prototype below needs extrapop="4": JSR/BSR/LBSR push 4 bytes and RTS
+       pops them, so SP is 4 higher after the callee returns than at its entry.
+       <unaffected> must name SSP only. SP and SK overlap it, and listing them too
+       makes the decompiler lose the stack pointer at every call, so registers
+       saved across a call can no longer be followed. -->
   <stackpointer register="SSP" space="ram" growth="negative"/>
 
   <!-- Return address: pushed onto stack by BSR/JSR, pulled by RTS.
@@ -107,7 +112,7 @@
          - stackshift=4: JSR/BSR push PK:PC + CCR = 4 bytes.
        ================================================================ -->
   <default_proto>
-    <prototype name="__asmcall" extrapop="0" stackshift="4">
+    <prototype name="__asmcall" extrapop="4" stackshift="4">
   <input>
     <!-- First arg: D register for char/short/int/pointer (1-2 bytes) -->
     <pentry minsize="1" maxsize="2">
@@ -137,8 +142,6 @@
   </output>
   <unaffected>
     <register name="SSP"/>
-    <register name="SP"/>
-    <register name="SK"/>
     <register name="IX"/>
     <register name="XK"/>
     <register name="YK"/>
@@ -174,7 +177,7 @@
        ================================================================ -->
 
 <!-- IZ-preserving variant (dedicated global data pointer in IZ) -->
-<prototype name="__pcm_default" extrapop="0" stackshift="4">
+<prototype name="__pcm_default" extrapop="4" stackshift="4">
   <input>
     <pentry minsize="1" maxsize="2">
       <register name="D"/>
@@ -196,8 +199,6 @@
   </output>
   <unaffected>
     <register name="SSP"/>
-    <register name="SP"/>
-    <register name="SK"/>
     <register name="IX"/>
     <register name="IZ"/>
     <register name="XK"/>
@@ -218,7 +219,7 @@
 
 
 <!-- 1D table lookup: IX=table pointer, A=lookup param -->
-<prototype name="__table_1d" extrapop="0" stackshift="4">
+<prototype name="__table_1d" extrapop="4" stackshift="4">
   <input>
     <pentry minsize="2" maxsize="2">
       <register name="IX"/>
@@ -237,8 +238,6 @@
   </output>
   <unaffected>
     <register name="SSP"/>
-    <register name="SP"/>
-    <register name="SK"/>
     <register name="IX"/>
     <register name="IZ"/>
     <register name="XK"/>
@@ -258,7 +257,7 @@
 </prototype>
 
 <!-- 2D table lookup: IX=table pointer, A=row param, B=column param -->
-<prototype name="__table_2d" extrapop="0" stackshift="4">
+<prototype name="__table_2d" extrapop="4" stackshift="4">
   <input>
     <pentry minsize="2" maxsize="2">
       <register name="IX"/>
@@ -280,8 +279,6 @@
   </output>
   <unaffected>
     <register name="SSP"/>
-    <register name="SP"/>
-    <register name="SK"/>
     <register name="IX"/>
     <register name="IZ"/>
     <register name="XK"/>

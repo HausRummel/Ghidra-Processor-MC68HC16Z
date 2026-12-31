@@ -12,6 +12,7 @@ tests/generated/
 
 # ── Java / build ─────────────────────────────────────────────────────
 *.class
+__pycache__/
 bin/
 build/
 dist/

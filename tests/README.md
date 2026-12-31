@@ -10,7 +10,8 @@ It does **not** test p-code semantics, only disassembly text. For that, see the 
 
 `run_pcode_tests.py` executes the p-code of individual instructions and compares registers, flags
 and effective addresses with models written from the CPU16 Reference Manual. It needs no Ghidra
-install ([pypcode](https://pypi.org/project/pypcode/) bundles Ghidra's SLEIGH compiler):
+install ([pypcode](https://pypi.org/project/pypcode/) bundles Ghidra's SLEIGH compiler), but does need a
+recent Python (tested on 3.13; the pinned pypcode is not published for 3.11):
 
 ```sh
 pip install -r tests/requirements-pcode.txt

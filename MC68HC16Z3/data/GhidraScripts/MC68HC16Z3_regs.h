@@ -10,9 +10,7 @@
  * Register naming follows Motorola EQUATES.ASM conventions.
  * Bit definitions use register_FIELD_MASK / register_FIELD_SHIFT format.
  *
- * The register/bit definitions are chip-generic (MC68HC16Z2/Z3). The
- * "Typical JTEC+ init" comments are illustrative example values observed
- * in that firmware; they are not required and will differ on other targets.
+ * The register/bit definitions are chip-generic (MC68HC16Z2/Z3).
  */
 
 #ifndef MC68HC16Z3_REGS_H
@@ -51,8 +49,6 @@ typedef signed   short  int16;
 #define SIMCR_SUPV           0x0080  /* Supervisor/unrestricted data space  */
 #define SIMCR_MM             0x0040  /* Module mapping (0=bank F, 1=bank 0) */
 #define SIMCR_IARB_MASK      0x000F  /* Interrupt arbitration ID            */
-/* Typical JTEC+ init: SIMCR = 0x81CF
- *   EXOFF=1, SHEN=3 (show all), SUPV=1, MM=1, IARB=0xF */
 
 /* --- SYNCR: Clock Synthesizer Control Register (0x0FFA04, 16-bit) --- */
 #define SYNCR_W              0x8000  /* Frequency control (VCO freq)        */
@@ -65,7 +61,6 @@ typedef signed   short  int16;
 #define SYNCR_RSTEN          0x0004  /* Reset enable                        */
 #define SYNCR_STSIM          0x0002  /* Stop mode SIM clock                 */
 #define SYNCR_STEXT          0x0001  /* Stop mode external clock            */
-/* Typical JTEC+ init: SYNCR = 0x95 (then set SLOCK bit after PLL lock) */
 
 /* --- RSR: Reset Status Register (0x0FFA07, 8-bit) --- */
 #define RSR_EXT              0x80    /* External reset                      */
@@ -83,20 +78,15 @@ typedef signed   short  int16;
 #define SYPCR_HME            0x08    /* Halt monitor enable                 */
 #define SYPCR_BME            0x04    /* Bus monitor external enable         */
 #define SYPCR_BMT_MASK       0x03    /* Bus monitor timing                  */
-/* Typical JTEC+ init: SYPCR = 0xB4
- *   SWE=1, SWP=0, SWT=3 (longest), HME=0, BME=1, BMT=0 */
 
 /* --- PICR: Periodic Interrupt Control Register (0x0FFA22, 16-bit) --- */
 #define PICR_PIRQL_MASK      0x0700  /* Periodic interrupt request level    */
 #define PICR_PIRQL_SHIFT     8
 #define PICR_PIV_MASK        0x00FF  /* Periodic interrupt vector number    */
-/* Typical JTEC+ init: PICR = 0x0338
- *   PIRQL=3, PIV=0x38 -> vector addr = 0x38*2 = 0x0070 */
 
 /* --- PITR: Periodic Interrupt Timer Register (0x0FFA24, 16-bit) --- */
 #define PITR_PTP             0x0100  /* Periodic timer prescaler            */
 #define PITR_PITM_MASK       0x00FF  /* PIT modulus (count value)           */
-/* Typical JTEC+ init: PITR = 0x0002 */
 
 /* --- SWSR: Software Watchdog Service Register (0x0FFA27, 8-bit) ---
  * Write 0x55 then 0xAA to service the watchdog */
@@ -153,7 +143,6 @@ typedef signed   short  int16;
 #define ICR_OCF_MASK         0x0070  /* OC interrupt level                  */
 #define ICR_OCF_SHIFT        4
 #define ICR_TOF_MASK         0x0007  /* Timer overflow interrupt level      */
-/* Typical JTEC+ init: ICR = 0x0440 */
 
 /* --- PACTL: Pulse Accumulator Control Register (0x0FF90C, 8-bit) ---
  * In the Z3 variant this is 16-bit at 0x0FF90C */
@@ -256,7 +245,6 @@ typedef signed   short  int16;
 #define SCCR1_RE             0x0004  /* Receiver enable                     */
 #define SCCR1_RWU            0x0002  /* Receiver wakeup                     */
 #define SCCR1_SBK            0x0001  /* Send break                          */
-/* Typical JTEC+ init: SCCR1 = 0x000C (TE=1, RE=1) */
 
 /* --- SCSR: SCI Status Register (0x0FFC0C, 16-bit) --- */
 #define SCSR_TDRE            0x0100  /* Transmit data register empty        */
@@ -277,9 +265,7 @@ typedef signed   short  int16;
 #define SPCR0_CPOL           0x0200  /* Clock polarity                      */
 #define SPCR0_CPHA           0x0100  /* Clock phase                         */
 #define SPCR0_SPBR_MASK      0x00FF  /* SPI baud rate divisor               */
-/* SPI baud = System_Clock / (2 * SPBR)
- * Typical JTEC+ init: SPCR0 = 0x810B
- *   MSTR=1, BITS=0 (16-bit), CPOL=0, CPHA=0, SPBR=0x0B */
+/* SPI baud = System_Clock / (2 * SPBR) */
 
 /* --- SPCR1: SPI Control Register 1 (0x0FFC1A, 16-bit) --- */
 #define SPCR1_SPE            0x8000  /* SPI enable                          */
@@ -330,14 +316,12 @@ typedef signed   short  int16;
 #define ADCTL0_STS_MASK      0x00E0  /* Sample time select                 */
 #define ADCTL0_STS_SHIFT     5
 #define ADCTL0_RES10         0x0010  /* Resolution (0=8-bit, 1=10-bit)     */
-/* Typical JTEC+ init: ADCTL0 = 0x00EA */
 
 /* --- ADCTL1: ADC Control Register 1 (0x0FF70C, 16-bit) --- */
 #define ADCTL1_SCAN          0x0080  /* Continuous scan mode                */
 #define ADCTL1_MULT          0x0040  /* Multi-channel mode                  */
 #define ADCTL1_S8CM          0x0020  /* 8-channel mode (vs 4-channel)       */
 #define ADCTL1_CD_CA_MASK    0x001F  /* Channel select (CD-CA bits)         */
-/* Typical JTEC+ init: ADCTL1 = 0x0030 (scan all 8 channels) */
 
 /* --- ADCSTAT: ADC Status Register (0x0FF70E, 16-bit) --- */
 #define ADCSTAT_CCF          0x8000  /* Conversion complete flag            */
@@ -356,8 +340,7 @@ typedef signed   short  int16;
 
 /* --- RAMBAH/RAMBAL: RAM Base Address (0x0FFB04/06) ---
  * RAMBAH[7:0] = address bits [19:12]
- * RAMBAL[15:0] = address bits [15:0] (low 12 bits forced to 0)
- * Typical JTEC+ init: RAMBAH=0xFF, RAMBAL=0x8000 -> SRAM at 0x0F8000 */
+ * RAMBAL[15:0] = address bits [15:0] (low 12 bits forced to 0) */
 
 
 /* ======================================================================
@@ -391,27 +374,5 @@ typedef signed   short  int16;
 #define CCR_SM               0x0010  /* Stack mode (0=system, 1=user)       */
 #define CCR_PK_MASK          0x000F  /* Program bank extension [3:0]        */
 
-
-/* ======================================================================
- * JTEC+ STARTUP REGISTER INITIALIZATION QUICK REFERENCE
- *
- * Decoded from STARTUP function at 0x020000:
- *
- * SYPCR  = 0xB4  -> SWE=1, SWP=0, SWT=3, HME=0, BME=1, BMT=0
- * SYNCR  = 0x95  -> W=0, X=0, Y=0x25, SLOCK wait loop, then set SLOCK
- * SIMCR  = 0x81CF -> EXOFF=1, SHEN=3, SUPV=1, MM=1, IARB=0xF
- * RAMBAH = 0xFF, RAMBAL=0x8000 -> SRAM at 0x0F8000
- * CSBAR0 = 0x0400, CSOR0=0x7C70 -> CS0: bank 4, 2KB, 8-bit, R/W
- * ADCMCR = 0x0000
- * ADCTL0 = 0x00EA
- * SPCR0  = 0x810B -> MSTR=1, 16-bit, SPBR=0x0B
- * SCCR0  = 0x0058 -> baud divisor = 0x58 = 88
- * SCCR1  = 0x000C -> TE=1, RE=1
- * QIVR   = 0x4E  -> SCI vector 0x4E (addr 0x009C), SPI vector 0x4F
- * PICR   = 0x0338 -> PIRQL=3, PIV=0x38 (addr 0x0070)
- * GPTMCR = 0x008C -> SUPV=1, IARB=0xC
- * ICR    = 0x0440
- * PITR   = 0x0002
- * ====================================================================== */
 
 #endif /* MC68HC16Z3_REGS_H */

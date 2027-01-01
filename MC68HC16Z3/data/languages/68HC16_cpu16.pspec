@@ -13,8 +13,7 @@
      Use this for an MC68HC16 that is NOT a Z2/Z3 (e.g. a part with a
      different peripheral layout), or when you want a clean slate and will
      define the peripheral map yourself. For an MC68HC16Z2/Z3 binary,
-     prefer 68HC16:BE:24:default, which adds that chip's peripheral map;
-     for Chrysler JTEC+ firmware, use 68HC16:BE:24:JTEC.
+     prefer 68HC16:BE:24:default, which adds that chip's peripheral map.
 
      There is intentionally NO <volatile> block and NO
      <default_memory_blocks> here: peripheral (MMIO) locations are

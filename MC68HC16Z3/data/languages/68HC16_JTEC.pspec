@@ -19,6 +19,26 @@
 
      For any non-JTEC MC68HC16Z binary, import with 68HC16:BE:24:default
      instead, which omits the firmware-specific layer above.
+
+     Register values written by STARTUP (0x020000), fields per MC68HC16ZUM
+     Appendix D. ApplyRegisterBitEquates.java names most of them in programs
+     that use this language.
+       SYPCR  = 0xB4    SWE=1, SWP=0, SWT=3, HME=0, BME=1, BMT=0
+       SYNCR  = 0x95    written before the wait for PLL lock
+       SIMCR  = 0x81CF  EXOFF=1, SHEN=1, SUPV=1, MM=1, IARB=0xF
+       RAMBAH = 0xFF, RAMBAL = 0x8000  SRAM at 0x0F8000
+       CSBAR0 = 0x0400, CSOR0 = 0x7C70  CS0 at 0x040000, 2 KB, R/W
+       ADCMCR = 0x0000
+       ADCTL0 = 0x00EA  RES10=1, STS=3, PRS=0x0A
+       ADCTL1 = 0x0030  SCAN=0, MULT=1, S8CM=1: eight channels, one pass
+       SPCR0  = 0x810B  MSTR=1, BITS=0 (16-bit), CPOL=0, CPHA=1, SPBR=0x0B
+       SCCR0  = 0x0058  baud divisor 88
+       SCCR1  = 0x000C  TE=1, RE=1
+       QIVR   = 0x4E    SCI vector 0x4E (address 0x009C), QSPI vector 0x4F
+       PICR   = 0x0338  PIRQL=3, PIV=0x38 (address 0x0070)
+       GPTMCR = 0x008C  SUPV=1, IARB=0xC
+       ICR    = 0x0440  IPA=0, IPL=4, IVBA=4
+       PITR   = 0x0002  PTP=0, PITM=2
      ================================================================ -->
 <processor_spec>
   <programcounter register="PC"/>
@@ -300,7 +320,7 @@
   <!-- ================================================================
        Memory Blocks
        Sized from MC68HC16ZUM Figure 3-9 (Z2/Z3 Address Map).
-       SRAM location determined by JTEC+ startup code (FUN_020000):
+       SRAM location determined by JTEC+ startup code (STARTUP, 0x020000):
          RAMBAH=0x00FF, RAMBAL=0x8000 -> maps to 0x0F8000.
        Bank 0 (0x000000-0x00FFFF) is external ROM containing vectors,
        interrupt thunk stubs, dispatch tables, and calibration data,

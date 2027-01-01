@@ -83,3 +83,4 @@ jobs:
           python3 tests/run_disasm_tests.py --no-allow-skip
           python3 tests/run_decomp_tests.py --no-allow-skip
           python3 tests/run_program_tests.py --no-allow-skip
+          python3 tests/run_equate_tests.py --no-allow-skip

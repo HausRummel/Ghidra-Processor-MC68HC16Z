@@ -43,11 +43,10 @@ typedef signed   short  int16;
 #define SIMCR_EXOFF         0x8000  /* External clock off                  */
 #define SIMCR_FRZSW         0x4000  /* Freeze software watchdog            */
 #define SIMCR_FRZBM         0x2000  /* Freeze bus monitor                  */
-#define SIMCR_SLOCK          0x0800  /* Slave mode lock (read-only)         */
 #define SIMCR_SHEN_MASK      0x0300  /* Show cycle enable                   */
 #define SIMCR_SHEN_SHIFT     8
 #define SIMCR_SUPV           0x0080  /* Supervisor/unrestricted data space  */
-#define SIMCR_MM             0x0040  /* Module mapping (0=bank F, 1=bank 0) */
+#define SIMCR_MM             0x0040  /* Module mapping (must stay 1)        */
 #define SIMCR_IARB_MASK      0x000F  /* Interrupt arbitration ID            */
 
 /* --- SYNCR: Clock Synthesizer Control Register (0x0FFA04, 16-bit) --- */
@@ -56,9 +55,7 @@ typedef signed   short  int16;
 #define SYNCR_Y_MASK         0x3F00  /* Frequency control (multiplier)      */
 #define SYNCR_Y_SHIFT        8
 #define SYNCR_EDIV           0x0080  /* E-clock divide rate                 */
-#define SYNCR_SLIMP          0x0010  /* Limp status (read-only)             */
 #define SYNCR_SLOCK          0x0008  /* Synthesizer lock status (read-only) */
-#define SYNCR_RSTEN          0x0004  /* Reset enable                        */
 #define SYNCR_STSIM          0x0002  /* Stop mode SIM clock                 */
 #define SYNCR_STEXT          0x0001  /* Stop mode external clock            */
 
@@ -67,8 +64,8 @@ typedef signed   short  int16;
 #define RSR_POW              0x40    /* Power-on reset                      */
 #define RSR_SW               0x20    /* Software watchdog reset             */
 #define RSR_HLT              0x10    /* Halt monitor reset                  */
-#define RSR_LOC              0x04    /* Loss of clock reset                 */
-#define RSR_SYS              0x02    /* System reset (from RESET pin)       */
+#define RSR_SYS              0x02    /* System reset (never set on the CPU16) */
+#define RSR_TST              0x01    /* Test submodule reset                */
 
 /* --- SYPCR: System Protection Control Register (0x0FFA21, 8-bit) --- */
 #define SYPCR_SWE            0x80    /* Software watchdog enable            */
@@ -92,7 +89,8 @@ typedef signed   short  int16;
  * Write 0x55 then 0xAA to service the watchdog */
 
 /* --- CSPAR0: Chip-Select Pin Assignment Register 0 (0x0FFA44, 16-bit) --- */
-/* Bits [15:12] = CS5, [11:8] = CS4, [7:4] = CS3, [3:0] = CS2, etc.
+/* CSPAR0: bits [13:12] = CS5, [11:10] = CS4, ... [3:2] = CS0, [1:0] = CSBOOT
+ * CSPAR1: bits [9:8] = CS10, [7:6] = CS9, ... [1:0] = CS6
  * 2 bits per chip-select: 00=discrete, 01=alt, 10=CS 8-bit, 11=CS 16-bit */
 #define CSPAR_DISCRETE       0x0     /* Pin is discrete output              */
 #define CSPAR_ALT            0x1     /* Pin is alternate function           */
@@ -100,18 +98,17 @@ typedef signed   short  int16;
 #define CSPAR_CS16           0x3     /* Pin is chip-select, 16-bit port     */
 
 /* --- CSBAR: Chip-Select Base Address Registers ---
- * Upper 11 bits = base address bits [19:9], lower 5 bits = block size
- * Address = CSBAR[15:5] << 9 */
-#define CSBAR_ADDR_MASK      0xFFE0  /* Base address [19:9]                 */
-#define CSBAR_BLKSZ_MASK     0x001F  /* Block size encoding                 */
+ * Upper 13 bits = base address bits [23:11], lower 3 bits = block size
+ * Address = CSBAR[15:3] << 11 */
+#define CSBAR_ADDR_MASK      0xFFF8  /* Base address [23:11]                */
+#define CSBAR_BLKSZ_MASK     0x0007  /* Block size encoding                 */
 #define CSBAR_2K             0x0000  /* 2KB block size                      */
-#define CSBAR_8K             0x0002  /* 8KB block size                      */
-#define CSBAR_16K            0x0003  /* 16KB block size                     */
-#define CSBAR_64K            0x0006  /* 64KB block size                     */
-#define CSBAR_128K           0x000A  /* 128KB block size                    */
-#define CSBAR_256K           0x000E  /* 256KB block size                    */
-#define CSBAR_512K           0x0012  /* 512KB block size                    */
-#define CSBAR_1M             0x001E  /* 1MB block size                      */
+#define CSBAR_8K             0x0001  /* 8KB block size                      */
+#define CSBAR_16K            0x0002  /* 16KB block size                     */
+#define CSBAR_64K            0x0003  /* 64KB block size                     */
+#define CSBAR_128K           0x0004  /* 128KB block size                    */
+#define CSBAR_256K           0x0005  /* 256KB block size                    */
+#define CSBAR_512K           0x0006  /* 512KB block size (0x0007 also)      */
 
 /* --- CSOR: Chip-Select Option Registers ---
  * Controls wait states, port size, access type */
@@ -122,8 +119,8 @@ typedef signed   short  int16;
 #define CSOR_DSACK_MASK      0x03C0  /* DSACK (wait state) generation       */
 #define CSOR_DSACK_SHIFT     6
 #define CSOR_SPACE_MASK      0x0030  /* Address space: 00=CPU, 01=user, 10=supv, 11=S/U */
-#define CSOR_IPL_MASK        0x0008  /* Interrupt priority level match      */
-#define CSOR_AVEC            0x0004  /* Autovector enable                   */
+#define CSOR_IPL_MASK        0x000E  /* Interrupt priority level match      */
+#define CSOR_AVEC            0x0001  /* Autovector enable                   */
 
 
 /* ======================================================================
@@ -132,66 +129,73 @@ typedef signed   short  int16;
  * ====================================================================== */
 
 /* --- GPTMCR: GPT Module Configuration Register (0x0FF900, 16-bit) --- */
-#define GPTMCR_STOP_MASK     0xC000  /* Stop mode behavior                  */
-#define GPTMCR_FRZ_MASK      0x3000  /* Freeze mode behavior                */
+#define GPTMCR_STOP          0x8000  /* Stop clocks                         */
+#define GPTMCR_FRZ_MASK      0x6000  /* FREEZE response (only FRZ0 is used) */
+#define GPTMCR_STOPP         0x1000  /* Stop prescaler                      */
+#define GPTMCR_INCP          0x0800  /* Increment prescaler                 */
 #define GPTMCR_SUPV          0x0080  /* Supervisor/unrestricted             */
 #define GPTMCR_IARB_MASK     0x000F  /* Interrupt arbitration ID            */
 
 /* --- ICR: Interrupt Configuration Register (0x0FF904, 16-bit) --- */
-#define ICR_ICF_MASK         0x0700  /* IC interrupt level                  */
-#define ICR_ICF_SHIFT        8
-#define ICR_OCF_MASK         0x0070  /* OC interrupt level                  */
-#define ICR_OCF_SHIFT        4
-#define ICR_TOF_MASK         0x0007  /* Timer overflow interrupt level      */
+#define ICR_IPA_MASK         0xF000  /* Interrupt priority adjust           */
+#define ICR_IPA_SHIFT        12
+#define ICR_IPL_MASK         0x0700  /* Interrupt priority level            */
+#define ICR_IPL_SHIFT        8
+#define ICR_IVBA_MASK        0x00F0  /* Interrupt vector base address       */
+#define ICR_IVBA_SHIFT       4
 
 /* --- PACTL: Pulse Accumulator Control Register (0x0FF90C, 8-bit) ---
- * In the Z3 variant this is 16-bit at 0x0FF90C */
-#define PACTL_PAIS           0x40    /* Pulse acc input source (0=IC3, 1=PAI) */
-#define PACTL_PAMOD          0x20    /* Pulse acc mode (0=event, 1=gated)   */
-#define PACTL_PEDGE          0x10    /* Pulse acc edge (0=falling, 1=rising)*/
-#define PACTL_I4O5           0x04    /* IC4/OC5 select (0=OC5, 1=IC4)      */
-#define PACTL_CLK_MASK       0x03    /* Clock select (prescaler)            */
+ * The counter, PACNT, is the low byte of the same word */
+#define PACTL_PAIS           0x80    /* PAI pin state (read-only)           */
+#define PACTL_PAEN           0x40    /* Pulse accumulator enable            */
+#define PACTL_PAMOD          0x20    /* Mode (0=event counting, 1=gated time) */
+#define PACTL_PEDGE          0x10    /* Edge control                        */
+#define PACTL_PCLKS          0x08    /* PCLK pin state (read-only)          */
+#define PACTL_I4O5           0x04    /* IC4/OC5 select (0=OC5, 1=IC4)       */
+#define PACTL_CLK_MASK       0x03    /* Clock select (PACLK, gated mode)    */
 
 /* --- TCTL1: Timer Control Register 1 (0x0FF91E, 8-bit) --- */
 /* 2 bits per OC channel: OMn, OLn
  * 00=disconnected, 01=toggle, 10=clear, 11=set */
-#define TCTL1_OM2_OL2_MASK   0xC0   /* OC2 output mode                    */
-#define TCTL1_OM3_OL3_MASK   0x30   /* OC3 output mode                    */
-#define TCTL1_OM4_OL4_MASK   0x0C   /* OC4 output mode                    */
-#define TCTL1_OM5_OL5_MASK   0x03   /* OC5 output mode                    */
+#define TCTL1_OM5_OL5_MASK   0xC0    /* OC5 output mode                     */
+#define TCTL1_OM4_OL4_MASK   0x30    /* OC4 output mode                     */
+#define TCTL1_OM3_OL3_MASK   0x0C    /* OC3 output mode                     */
+#define TCTL1_OM2_OL2_MASK   0x03    /* OC2 output mode                     */
 
 /* --- TCTL2: Timer Control Register 2 (0x0FF91F, 8-bit) --- */
 /* 2 bits per IC channel: EDGnB, EDGnA
  * 00=disabled, 01=rising, 10=falling, 11=any edge */
-#define TCTL2_EDG1_MASK      0xC0   /* IC1 edge config                    */
-#define TCTL2_EDG2_MASK      0x30   /* IC2 edge config                    */
-#define TCTL2_EDG3_MASK      0x0C   /* IC3 edge config                    */
+#define TCTL2_EDG4_MASK      0xC0    /* IC4 edge config                     */
+#define TCTL2_EDG3_MASK      0x30    /* IC3 edge config                     */
+#define TCTL2_EDG2_MASK      0x0C    /* IC2 edge config                     */
+#define TCTL2_EDG1_MASK      0x03    /* IC1 edge config                     */
 
 /* --- TMSK1: Timer Interrupt Mask Register 1 (0x0FF920, 8-bit) --- */
-#define TMSK1_OC1I           0x80   /* OC1 interrupt enable                */
-#define TMSK1_OC2I           0x40   /* OC2 interrupt enable                */
-#define TMSK1_OC3I           0x20   /* OC3 interrupt enable                */
-#define TMSK1_OC4I           0x10   /* OC4 interrupt enable                */
-#define TMSK1_I4O5I          0x08   /* IC4/OC5 interrupt enable            */
-#define TMSK1_IC1I           0x04   /* IC1 interrupt enable                */
-#define TMSK1_IC2I           0x02   /* IC2 interrupt enable                */
-#define TMSK1_IC3I           0x01   /* IC3 interrupt enable                */
+#define TMSK1_I4O5I          0x80    /* IC4/OC5 interrupt enable            */
+#define TMSK1_OC4I           0x40    /* OC4 interrupt enable                */
+#define TMSK1_OC3I           0x20    /* OC3 interrupt enable                */
+#define TMSK1_OC2I           0x10    /* OC2 interrupt enable                */
+#define TMSK1_OC1I           0x08    /* OC1 interrupt enable                */
+#define TMSK1_IC3I           0x04    /* IC3 interrupt enable                */
+#define TMSK1_IC2I           0x02    /* IC2 interrupt enable                */
+#define TMSK1_IC1I           0x01    /* IC1 interrupt enable                */
 
 /* --- TMSK2: Timer Interrupt Mask Register 2 (0x0FF921, 8-bit) --- */
-#define TMSK2_TOI            0x80   /* Timer overflow interrupt enable     */
-#define TMSK2_PAOVI          0x20   /* PA overflow interrupt enable        */
-#define TMSK2_PAII           0x10   /* PA input interrupt enable           */
-#define TMSK2_PR_MASK        0x03   /* Timer prescaler rate                */
+#define TMSK2_TOI            0x80    /* Timer overflow interrupt enable     */
+#define TMSK2_PAOVI          0x20    /* PA overflow interrupt enable        */
+#define TMSK2_PAII           0x10    /* PA input interrupt enable           */
+#define TMSK2_CPROUT         0x08    /* Drive TCNT clock out of the OC1 pin */
+#define TMSK2_CPR_MASK       0x07    /* Timer prescaler/PCLK select         */
 
 /* --- TFLG1: Timer Flag Register 1 (0x0FF922, 8-bit) --- */
-#define TFLG1_OC1F           0x80   /* OC1 flag                            */
-#define TFLG1_OC2F           0x40   /* OC2 flag                            */
-#define TFLG1_OC3F           0x20   /* OC3 flag                            */
-#define TFLG1_OC4F           0x10   /* OC4 flag                            */
-#define TFLG1_I4O5F          0x08   /* IC4/OC5 flag                        */
-#define TFLG1_IC1F           0x04   /* IC1 flag                            */
-#define TFLG1_IC2F           0x02   /* IC2 flag                            */
-#define TFLG1_IC3F           0x01   /* IC3 flag                            */
+#define TFLG1_I4O5F          0x80    /* IC4/OC5 flag                        */
+#define TFLG1_OC4F           0x40    /* OC4 flag                            */
+#define TFLG1_OC3F           0x20    /* OC3 flag                            */
+#define TFLG1_OC2F           0x10    /* OC2 flag                            */
+#define TFLG1_OC1F           0x08    /* OC1 flag                            */
+#define TFLG1_IC3F           0x04    /* IC3 flag                            */
+#define TFLG1_IC2F           0x02    /* IC2 flag                            */
+#define TFLG1_IC1F           0x01    /* IC1 flag                            */
 
 /* --- TFLG2: Timer Flag Register 2 (0x0FF923, 8-bit) --- */
 #define TFLG2_TOF            0x80   /* Timer overflow flag                 */
@@ -199,10 +203,12 @@ typedef signed   short  int16;
 #define TFLG2_PAIF           0x10   /* PA input flag                       */
 
 /* --- PWMC: PWM Control Register C (0x0FF925, 8-bit) --- */
-#define PWMC_PCLK_MASK       0xC0   /* PWM clock select                    */
-#define PWMC_PPOL_MASK       0x30   /* PWM polarity                        */
-#define PWMC_PSWAI           0x08   /* PWM stops in wait mode              */
-#define PWMC_PCKB_MASK       0x07   /* PWM clock B prescaler               */
+#define PWMC_PPROUT          0x80    /* PWM clock output enable             */
+#define PWMC_PPR_MASK        0x70    /* PWM prescaler/PCLK select           */
+#define PWMC_SFA             0x08    /* PWMA slow/fast select               */
+#define PWMC_SFB             0x04    /* PWMB slow/fast select               */
+#define PWMC_F1A             0x02    /* Force logic level one on PWMA       */
+#define PWMC_F1B             0x01    /* Force logic level one on PWMB       */
 
 
 /* ======================================================================
@@ -211,15 +217,15 @@ typedef signed   short  int16;
  * ====================================================================== */
 
 /* --- QSMCR: QSM Configuration Register (0x0FFC00, 16-bit) --- */
-#define QSMCR_STOP_MASK      0xC000  /* Stop mode behavior                 */
-#define QSMCR_FRZ_MASK       0x3000  /* Freeze mode behavior               */
-#define QSMCR_SUPV           0x0080  /* Supervisor/unrestricted            */
-#define QSMCR_IARB_MASK      0x000F  /* Interrupt arbitration ID           */
+#define QSMCR_STOP           0x8000  /* Low-power stop mode enable          */
+#define QSMCR_FRZ_MASK       0x6000  /* FREEZE response (only FRZ1 is used) */
+#define QSMCR_SUPV           0x0080  /* Supervisor/unrestricted             */
+#define QSMCR_IARB_MASK      0x000F  /* Interrupt arbitration ID            */
 
 /* --- QILR: QSM Interrupt Level Register (0x0FFC04, 8-bit) --- */
-#define QILR_ILSPI_MASK      0x70   /* SPI interrupt level                 */
-#define QILR_ILSPI_SHIFT     4
-#define QILR_ILSCI_MASK      0x07   /* SCI interrupt level                 */
+#define QILR_ILQSPI_MASK     0x38    /* QSPI interrupt level                */
+#define QILR_ILQSPI_SHIFT    3
+#define QILR_ILSCI_MASK      0x07    /* SCI interrupt level                 */
 
 /* --- QIVR: QSM Interrupt Vector Register (0x0FFC05, 8-bit) --- */
 /* Base vector number. SCI uses QIVR, SPI uses QIVR+1.
@@ -291,7 +297,7 @@ typedef signed   short  int16;
 #define SPSR_HALTA           0x20   /* Halt acknowledge                    */
 #define SPSR_CPTQP_MASK      0x0F   /* Completed queue pointer             */
 
-/* --- QSPI Command RAM entries (0x0FFD40-0x0FFD5F) --- */
+/* --- QSPI Command RAM entries (0x0FFD40-0x0FFD4F) --- */
 #define QSPI_CMD_CONT        0x80   /* Continue: don't toggle PCS          */
 #define QSPI_CMD_BITSE       0x40   /* Bits per transfer override enable   */
 #define QSPI_CMD_DT          0x20   /* Delay after transfer enable         */
@@ -305,27 +311,26 @@ typedef signed   short  int16;
  * ====================================================================== */
 
 /* --- ADCMCR: ADC Module Configuration Register (0x0FF700, 16-bit) --- */
-#define ADCMCR_STOP_MASK     0xC000  /* Stop mode behavior                 */
-#define ADCMCR_FRZ_MASK      0x3000  /* Freeze mode behavior               */
-#define ADCMCR_SUPV          0x0080  /* Supervisor/unrestricted            */
-#define ADCMCR_IARB_MASK     0x000F  /* Interrupt arbitration ID           */
+#define ADCMCR_STOP          0x8000  /* Low-power stop mode enable          */
+#define ADCMCR_FRZ_MASK      0x6000  /* FREEZE response                     */
+#define ADCMCR_SUPV          0x0080  /* Supervisor/unrestricted             */
 
 /* --- ADCTL0: ADC Control Register 0 (0x0FF70A, 16-bit) --- */
-#define ADCTL0_PRS_MASK      0x1F00  /* ADC clock prescaler                */
-#define ADCTL0_PRS_SHIFT     8
-#define ADCTL0_STS_MASK      0x00E0  /* Sample time select                 */
+#define ADCTL0_RES10         0x0080  /* Resolution (0=8-bit, 1=10-bit)      */
+#define ADCTL0_STS_MASK      0x0060  /* Sample time select                  */
 #define ADCTL0_STS_SHIFT     5
-#define ADCTL0_RES10         0x0010  /* Resolution (0=8-bit, 1=10-bit)     */
+#define ADCTL0_PRS_MASK      0x001F  /* ADC clock prescaler                 */
 
 /* --- ADCTL1: ADC Control Register 1 (0x0FF70C, 16-bit) --- */
-#define ADCTL1_SCAN          0x0080  /* Continuous scan mode                */
-#define ADCTL1_MULT          0x0040  /* Multi-channel mode                  */
-#define ADCTL1_S8CM          0x0020  /* 8-channel mode (vs 4-channel)       */
-#define ADCTL1_CD_CA_MASK    0x001F  /* Channel select (CD-CA bits)         */
+#define ADCTL1_SCAN          0x0040  /* Continuous conversions              */
+#define ADCTL1_MULT          0x0020  /* Multichannel conversion             */
+#define ADCTL1_S8CM          0x0010  /* Eight-conversion sequence (vs four) */
+#define ADCTL1_CD_CA_MASK    0x000F  /* Channel select (CD-CA bits)         */
 
 /* --- ADCSTAT: ADC Status Register (0x0FF70E, 16-bit) --- */
-#define ADCSTAT_CCF          0x8000  /* Conversion complete flag            */
-#define ADCSTAT_SCF_MASK     0x00FF  /* Per-channel conversion flags        */
+#define ADCSTAT_SCF          0x8000  /* Sequence complete flag              */
+#define ADCSTAT_CCTR_MASK    0x0700  /* Conversion counter                  */
+#define ADCSTAT_CCF_MASK     0x00FF  /* Per-channel conversion complete flags */
 
 
 /* ======================================================================
@@ -334,13 +339,13 @@ typedef signed   short  int16;
  * ====================================================================== */
 
 /* --- RAMMCR: RAM Module Configuration Register (0x0FFB00, 16-bit) --- */
-#define RAMMCR_STOP_MASK     0xC000  /* Stop mode behavior                 */
-#define RAMMCR_RASP_MASK     0x0300  /* RAM array space (access control)   */
-#define RAMMCR_IARB_MASK     0x000F  /* Interrupt arbitration ID           */
+#define RAMMCR_STOP          0x8000  /* Low-power stop mode enable          */
+#define RAMMCR_RLCK          0x0800  /* RAM base address lock               */
+#define RAMMCR_RASP_MASK     0x0300  /* RAM array space (access control)    */
 
 /* --- RAMBAH/RAMBAL: RAM Base Address (0x0FFB04/06) ---
- * RAMBAH[7:0] = address bits [19:12]
- * RAMBAL[15:0] = address bits [15:0] (low 12 bits forced to 0) */
+ * RAMBAH[7:0] = address bits [23:16]
+ * RAMBAL[15:0] = address bits [15:0] (low bits below the array size are 0) */
 
 
 /* ======================================================================
@@ -349,8 +354,12 @@ typedef signed   short  int16;
  * ====================================================================== */
 
 /* --- MRMCR: MRM Configuration Register (0x0FF820, 16-bit) --- */
-#define MRMCR_STOP_MASK      0xC000  /* Stop mode behavior                 */
-#define MRMCR_IARB_MASK      0x000F  /* Interrupt arbitration ID           */
+#define MRMCR_STOP           0x8000  /* Low-power stop mode enable          */
+#define MRMCR_BOOT           0x1000  /* Boot ROM control (read-only)        */
+#define MRMCR_LOCK           0x0800  /* Lock registers                      */
+#define MRMCR_EMUL           0x0400  /* Emulation mode (never set on Z2/Z3) */
+#define MRMCR_ASPC_MASK      0x0300  /* ROM array space (access control)    */
+#define MRMCR_WAIT_MASK      0x00C0  /* Wait states                         */
 
 
 /* ======================================================================
@@ -371,7 +380,7 @@ typedef signed   short  int16;
 #define CCR_C                0x0100  /* Carry / Borrow                      */
 #define CCR_IP_MASK          0x00E0  /* Interrupt priority level [2:0]      */
 #define CCR_IP_SHIFT         5
-#define CCR_SM               0x0010  /* Stack mode (0=system, 1=user)       */
+#define CCR_SM               0x0010  /* Saturate mode (MAC)                 */
 #define CCR_PK_MASK          0x000F  /* Program bank extension [3:0]        */
 
 

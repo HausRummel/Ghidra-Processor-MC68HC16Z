@@ -312,7 +312,7 @@
     <symbol name="RR_BASE"  address="ram:0x0FFD00"/>  <!-- Receive Data RAM base -->
     <!-- QSM Transmit Data RAM (0x0FFD20-0x0FFD3F, 16 words) -->
     <symbol name="TR_BASE"  address="ram:0x0FFD20"/>  <!-- Transmit Data RAM base -->
-    <!-- QSM Command RAM (0x0FFD40-0x0FFD5F, 16 words) -->
+    <!-- QSM Command RAM (0x0FFD40-0x0FFD4F, 16 bytes) -->
     <symbol name="CR_BASE"  address="ram:0x0FFD40"/>  <!-- Command RAM base -->
 
   </default_symbols>

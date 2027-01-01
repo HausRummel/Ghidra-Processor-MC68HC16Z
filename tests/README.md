@@ -35,8 +35,9 @@ GHIDRA_INSTALL_DIR=/path/to/ghidra python3 tests/run_decomp_tests.py
 
 ## Register name tests
 
-`run_equate_tests.py` runs `ApplyRegisterBitEquates.java` in all three languages and checks that names
-for one firmware's register values appear only in that firmware's preset language:
+`run_equate_tests.py` runs `ApplyRegisterBitEquates.java` in all three languages. It checks register
+names against values from the MC68HC16ZUM manual, that a rerun removes wrong names left by older
+versions, and that names for one firmware's register values appear only in that firmware's language:
 
 ```sh
 GHIDRA_INSTALL_DIR=/path/to/ghidra python3 tests/run_equate_tests.py

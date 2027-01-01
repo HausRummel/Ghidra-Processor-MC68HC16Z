@@ -2,7 +2,8 @@
 
 <!-- See Relax specification: Ghidra/Framework/SoftwareModeling/data/languages/compiler_spec.rxg -->
 
-<!-- Generic MC68HC16 (CPU16) compiler spec (language 68HC16:BE:24:default).
+<!-- Generic MC68HC16 (CPU16) compiler spec (languages 68HC16:BE:24:cpu16
+     and 68HC16:BE:24:default).
 
      The MC68HC16 has no single ABI (era firmware is typically hand-written
      assembly), so the default __asmcall convention below is a conservative,
@@ -11,11 +12,10 @@
      (EK/XK/YK/ZK/PK) plus SP/SK preserved across calls. Reassign a
      per-function convention wherever a routine clearly deviates.
 
-     Unlike the JTEC+ preset (68HC16_JTEC.cspec / __pcm_default), this
-     default does NOT assume IZ holds a preserved global data pointer; IZ
-     is treated as clobbered by a call. If your firmware does dedicate an
-     index register to a global base, switch to __pcm_default or define your
-     own convention.
+     This default does NOT assume IZ holds a preserved global data pointer;
+     IZ is treated as clobbered by a call. If your firmware dedicates IZ to a
+     global base, switch to __pcm_default; for another index register, define
+     your own convention.
 
      This file defines:
        - C data type sizes and alignment for the CPU16 architecture
@@ -101,10 +101,10 @@
          - Preserved across a call: IX (common frame pointer), SP/SK, and
            the architecturally-sticky bank registers (EK, XK, YK, ZK, PK).
 
-       NOTE: IZ is treated as clobbered here. If your firmware dedicates an
-       index register to a global data pointer (as JTEC+ does with IZ),
-       switch to the __pcm_default convention (or the JTEC language), which
-       keeps IZ callee-saved so Z-indexed global accesses survive a call.
+       NOTE: IZ is treated as clobbered here. If your firmware dedicates IZ
+       to a global data pointer, switch to the __pcm_default convention,
+       which keeps IZ callee-saved so Z-indexed global accesses survive a
+       call.
 
        Stack frame:
          - IX commonly serves as the frame pointer.
@@ -164,9 +164,9 @@
   <!-- ================================================================
        Alternate Calling Conventions
 
-       __pcm_default : the JTEC+ empirical convention, identical to
-         __asmcall except IZ is callee-saved (global data pointer). Kept
-         here as an option for firmware that dedicates IZ to a global base.
+       __pcm_default : identical to __asmcall except IZ is callee-saved.
+         For firmware that dedicates IZ to a global data pointer. The name
+         is historical; existing Ghidra projects refer to it.
        __table_1d / __table_2d : register-heavy table-interpolation
          routines that take a table pointer in IX plus lookup value(s) in
          A/B. Reusable for any ROM'd lookup-table firmware.

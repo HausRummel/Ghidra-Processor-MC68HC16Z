@@ -11,10 +11,9 @@
      starting point for any HC16Z binary, then add your own entry points,
      memory map, and bank context.
 
-     For the Chrysler JTEC+ PCM/TCM firmware, import with the
-     68HC16:BE:24:JTEC language instead (68HC16_JTEC.pspec), which layers
-     the firmware-specific entry points, memory blocks, and bank defaults
-     on top of this same peripheral map.
+     Firmware presets (see 68HC16.ldefs) are separate languages that layer
+     one firmware's entry points, memory blocks, and bank defaults on top of
+     this same peripheral map.
      ================================================================ -->
 <processor_spec>
   <programcounter register="PC"/>
@@ -26,8 +25,8 @@
        reset vector words). ctxEK / ctxZK statically resolve EXT16 and
        ,Z addressing at disassembly time.
 
-       If your firmware sets a fixed data-bank register at startup (as the
-       JTEC+ firmware does, ZK=0x0F), change ctxZK here to match, or set it
+       If your firmware sets a fixed data-bank register at startup (for
+       example ZK=0x0F), change ctxZK here to match, or set it
        per-range from the Ghidra listing (Set Register Values). If a target
        writes EK/ZK dynamically, static resolution no longer holds and the
        slaspec would need globalset() propagation instead.
@@ -63,8 +62,7 @@
     <!-- NOTE: no handler entry points are seeded here. Exception-handler
          addresses live in this binary's own vector table (0x0008-0x01FE);
          they are firmware-specific, so on import Ghidra should follow the
-         reset vector / your own analysis rather than guessing. The JTEC+
-         preset (68HC16_JTEC.pspec) seeds its scanned handler addresses. -->
+         reset vector / your own analysis rather than guessing. -->
     <symbol name="VEC_RESET_SP"       address="ram:0x0004"/>
     <symbol name="VEC_RESET_IZ"       address="ram:0x0006"/>
     <symbol name="VEC_BKPT"           address="ram:0x0008"/>
@@ -288,8 +286,6 @@
            RAMBAH/RAMBAL, so there is no universal address.
          - External memory / peripherals: mapped by the chip-select
            registers (CSBARx/CSORx) your firmware configures.
-       The JTEC+ preset (68HC16_JTEC.pspec) declares both, at the
-       addresses that firmware's startup code programs.
        ================================================================ -->
   <default_memory_blocks>
     <!-- I/O register blocks: per-peripheral for better Ghidra visibility.

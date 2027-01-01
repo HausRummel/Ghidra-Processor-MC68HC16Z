@@ -13,7 +13,9 @@
 // Safe to run multiple times -- existing equates are reused, not duplicated.
 //
 // The register set and bit masks are chip-generic (MC68HC16Z2/Z3 User's
-// Manual), so this works on any HC16Z binary, not just JTEC+ firmware.
+// Manual), so this works on any HC16Z binary. Names for the exact values one
+// firmware writes at startup (*_JTEC_INIT, *_JTEC_BAUD) are added only for
+// programs using that firmware's preset language, 68HC16:BE:24:JTEC.
 //
 // Source: MC68HC16Z3 User's Manual register definitions
 //
@@ -31,6 +33,9 @@ public class ApplyRegisterBitEquates extends GhidraScript {
 
     // How many instructions before/after a register xref to scan for masks
     private static final int SEARCH_WINDOW = 8;
+
+    // The only language whose programs get the JTEC startup value names
+    private static final String JTEC_LANGUAGE_ID = "68HC16:BE:24:JTEC";
 
     // ---------------------------------------------------------------
     //  Internal data structures
@@ -254,27 +259,26 @@ public class ApplyRegisterBitEquates extends GhidraScript {
     }
 
     // ---------------------------------------------------------------
-    //  JTEC+ composite init values -- the exact values written during
-    //  startup at FUN_020000.  Matching these gives instant clarity
-    //  to the initialization sequence.
+    //  JTEC preset only: the exact values that firmware writes at STARTUP
+    //  (0x020000).  68HC16_JTEC.pspec lists them with their bit fields.
     // ---------------------------------------------------------------
     private void addJtecInitValues() {
         // SYPCR = 0xB4: SWE=1, SWT=3(longest), BME=1
         addMask8 (0x0FFA21L, 0xB4, "SYPCR_JTEC_INIT");
 
-        // SYNCR = 0x95 (initial, before PLL lock): W=0,X=0,Y=0x25
+        // SYNCR = 0x95 (initial, before PLL lock)
         // Low byte of SYNCR (0x0FFA05), or full word if loaded as 16-bit
         addEntry (0x0FFA04L, 0x0095, "SYNCR_JTEC_INIT");
         addEntry (0x0FFA05L, 0x95,   "SYNCR_JTEC_INIT_L");
 
-        // SIMCR = 0x81CF: EXOFF=1,SHEN=3,SUPV=1,MM=1,IARB=0xF
+        // SIMCR = 0x81CF: EXOFF=1,SHEN=1,SUPV=1,MM=1,IARB=0xF
         addEntry (0x0FFA00L, 0x81CF, "SIMCR_JTEC_INIT");
 
         // ADCTL0 = 0x00EA
         addEntry (0x0FF70AL, 0x00EA, "ADCTL0_JTEC_INIT");
         addEntry (0x0FF70BL, 0xEA,   "ADCTL0_JTEC_INIT_L");
 
-        // SPCR0 = 0x810B: MSTR=1, 16-bit, SPBR=0x0B
+        // SPCR0 = 0x810B: MSTR=1, 16-bit, CPHA=1, SPBR=0x0B
         addEntry (0x0FFC18L, 0x810B, "SPCR0_JTEC_INIT");
 
         // SCCR0 baud = 0x0058: baud divisor 88
@@ -300,10 +304,6 @@ public class ApplyRegisterBitEquates extends GhidraScript {
 
         // PITR = 0x0002
         addEntry (0x0FFA24L, 0x0002, "PITR_JTEC_INIT");
-
-        // Watchdog service sequence bytes
-        addMask8 (0x0FFA27L, 0x55, "SWSR_SERVICE_1");
-        addMask8 (0x0FFA27L, 0xAA, "SWSR_SERVICE_2");
     }
 
     // ===============================================================
@@ -358,6 +358,10 @@ public class ApplyRegisterBitEquates extends GhidraScript {
         // PITR (0x0FFA24, 16-bit)
         addMask16(0x0FFA24L, 0x0100, "PITR_PTP");
         addMask16(0x0FFA24L, 0x00FF, "PITR_PITM_MASK");
+
+        // SWSR (0x0FFA27, 8-bit): watchdog service sequence, 0x55 then 0xAA
+        addMask8(0x0FFA27L, 0x55, "SWSR_SERVICE_1");
+        addMask8(0x0FFA27L, 0xAA, "SWSR_SERVICE_2");
 
         // CSPAR common encodings (generic, used across CSPAR0/CSPAR1)
         // These are 2-bit field values, more useful as comments than equates
@@ -561,8 +565,10 @@ public class ApplyRegisterBitEquates extends GhidraScript {
         addMask16(0x0FF820L, 0xC000, "MRMCR_STOP_MASK");
         addMask16(0x0FF820L, 0x000F, "MRMCR_IARB_MASK");
 
-        // ---- JTEC+ specific composite init values ----
-        addJtecInitValues();
+        // ---- Firmware preset values: never for the generic languages ----
+        if (JTEC_LANGUAGE_ID.equals(currentProgram.getLanguageID().getIdAsString())) {
+            addJtecInitValues();
+        }
 
         // Print summary
         int totalMasks = 0;

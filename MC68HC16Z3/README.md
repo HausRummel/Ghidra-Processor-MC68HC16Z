@@ -4,7 +4,7 @@ Ghidra SLEIGH processor module for the Motorola/Freescale MC68HC16 (CPU16) core.
 `MC68HC16Z3/` folder into `<GhidraInstallDir>/Ghidra/Processors/` and select language **68HC16**
 on import.
 
-Three profiles share the same instruction set, layered from bare core to firmware preset:
+Three profiles share the same instruction set: two generic ones and an optional firmware preset.
 
 - `68HC16:BE:24:cpu16` — bare CPU16 core (exception-vector names + register model only, no
   peripheral map). For a non-Z2/Z3 MC68HC16 or a clean slate.

@@ -22,6 +22,7 @@ import subprocess
 import sys
 import tempfile
 import zlib
+from xml.etree import ElementTree
 from pathlib import Path
 
 try:
@@ -322,6 +323,19 @@ def check_sla(built):
     yield "committed 68HC16.sla", dict(up_to_date=same), dict(up_to_date=True)
 
 
+def check_cspecs():
+    """Stack settings the decompiler needs to follow values saved across calls."""
+    for path in sorted(LANG_DIR.glob("*.cspec")):
+        tree = ElementTree.parse(path)
+        # See the comment at this entry in 68HC16_JTEC.cspec.
+        stack_entry = tree.find("default_proto/prototype/input/pentry/addr[@space='stack']") is not None
+        yield f"{path.name} default convention", dict(stack_entry=stack_entry), dict(stack_entry=True)
+        for proto in tree.iter("prototype"):
+            kept = {r.get("name") for r in proto.find("unaffected")}
+            got = dict(extrapop=proto.get("extrapop"), stack_regs=kept & {"SSP", "SP", "SK"})
+            yield f"{path.name} {proto.get('name')}", got, dict(extrapop="4", stack_regs={"SSP"})
+
+
 def each(case, cpu, variants):
     for variant in variants:
         yield from case(cpu, *variant)
@@ -340,7 +354,8 @@ def main():
             print(res.stdout + res.stderr, file=sys.stderr)
             return 2
         cpu = Cpu(lang)
-        tests = [("68HC16.sla freshness", check_sla(lang / "68HC16.sla"))]
+        tests = [("68HC16.sla freshness", check_sla(lang / "68HC16.sla")),
+                 (".cspec stack settings", check_cspecs())]
         for name, *args in (("EMUL", "3725", False, 0), ("EMULS", "3726", True, 0), ("FMULS", "3727", True, 1)):
             tests.append((name, multiply(cpu, *args)))
             tests.append((name + "; ADCE #0", round_after_multiply(cpu, *args)))

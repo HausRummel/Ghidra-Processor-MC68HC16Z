@@ -144,9 +144,10 @@ tests/                 disassembly regression harness (see tests/README.md)
 
 ## Tests
 
-Two harnesses live in [`tests/`](tests/): one checks that known instruction byte sequences
-disassemble to the expected text, using your local Ghidra install; the other executes instruction
-p-code and checks results, flags and addresses against the CPU16 manual, with no Ghidra needed. See
+Three harnesses live in [`tests/`](tests/): one checks that known instruction byte sequences
+disassemble to the expected text, using your local Ghidra install; another executes instruction
+p-code and checks results, flags and addresses against the CPU16 manual, with no Ghidra needed; the
+third checks that the decompiler follows registers saved across subroutine calls. See
 [`tests/README.md`](tests/README.md) for how to run it and add vectors.
 
 ---

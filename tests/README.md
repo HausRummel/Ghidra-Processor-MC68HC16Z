@@ -101,3 +101,30 @@ bug forever. Workflow:
   compares shows only the offset (e.g. `LDAA 0x2,Z`), so it is unaffected by the bank value. The
   JTEC preset (`68HC16:BE:24:JTEC`) uses `ctxZK=15` instead; it decodes to the same text.
 - `tests/generated/` is scratch (blobs, headless projects) and is git-ignored.
+
+## Program tests
+
+`run_program_tests.py` checks what the *decompiler* makes of small whole routines
+([`programs/routines.asm`](programs/routines.asm)): saved registers, byte and word pushes,
+`TSX`/`TSY`/`TSZ`, stack arguments, `FMULS` rounding, multiply/divide and 64 KB bank crossing. It runs
+the decompiler's final p-code (what the C text is printed from) on concrete inputs and compares memory
+with the result the CPU16 manual gives, so it does not depend on variable names or C formatting. A
+value the decompiler lost track of counts as unknown and never matches.
+
+```sh
+GHIDRA_INSTALL_DIR=/path/to/ghidra python3 tests/run_program_tests.py              # all routines
+GHIDRA_INSTALL_DIR=/path/to/ghidra python3 tests/run_program_tests.py -v TSX_READ  # one, with its C text
+```
+
+It needs an installed module, set up as described above, and runs the `default` and `JTEC` languages.
+Each runs twice: `open`, where called subroutines have no saved signature (Ghidra's usual state), and
+`saved`, where their recovered parameters are committed. Some errors only show in one of the two.
+
+- **Expected results come from the CPU16 manual, never from Ghidra's output.**
+- `KNOWN` and `KNOWN_IN_MODE` in the script list the routines that are wrong today, with the reason. They are reported
+  without failing the run; one that starts passing does fail it, until it is taken off the list.
+- After changing `routines.asm`, rebuild `routines.s19` with the
+  [M68HC16_Assembler](https://github.com/HausRummel/M68HC16_Assembler):
+  `python3 tests/run_program_tests.py --assemble /path/to/m68hc16-asm`.
+- **Not** covered: MAC instructions, interrupts, `EDIVS` rounding of negative values (the manual does
+  not define it), or anything checked against real silicon.

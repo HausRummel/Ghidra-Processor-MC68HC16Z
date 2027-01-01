@@ -38,6 +38,11 @@ CASES = [
      r"(\w+) = \w+000300; leaf\(\); \w+004001 = \1;"),
     ("PSHM D; CLRE; PSHM E; JSR; PULM E; PULM D",
      f"3401 2775 3402 {JSR} 3520 3540 377A4002 37FA4000 27F7", r"004002 = 0; \w+" + SAVED_D),
+    # These two need a stack <pentry> in the default convention. Without one, A becomes 0.
+    ("loop: PSHA; JSR; PULA; DECA; BNE", f"17754000 3708 {JSR} 3709 3701 B6F0 37F54002 37FA4010 27F7",
+     r"do \{ leaf\(\); (\w+) = \1 \+ -1; \} while \(\1 != '.0'\); \w+004010 = \w+004002;"),
+    ("JSR; LDAB #0; JSR, A passed on", f"{JSR} F500 {JSR} 37FA4010 27F7",
+     r"leaf\(\); \w+004010 = leaf\(\(uint\)extraout_A << 8\);"),
 ]
 # Signs that the decompiler lost the stack pointer.
 LOST = ["in_SSP", "auStack", "uStackY", "ERROR"]

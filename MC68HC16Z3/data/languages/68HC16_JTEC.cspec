@@ -123,7 +123,13 @@
       <addr space="join" piece1="E" piece2="D"/>
     </pentry>
     <!-- No stack parameters: this firmware passes arguments in registers. Offering
-         a stack slot makes registers saved around a call look like arguments. -->
+         a stack slot makes registers saved around a call look like arguments.
+         This entry is too large to ever match one. Keep it: the decompiler only
+         works out the stack depth at a call if the convention has a stack entry,
+         and without one it can show a saved register as 0 (run_decomp_tests.py). -->
+    <pentry minsize="499" maxsize="500">
+      <addr offset="4" space="stack"/>
+    </pentry>
   </input>
   <output>
     <!-- Return: D for char/short/int/pointer (1-2 bytes) -->

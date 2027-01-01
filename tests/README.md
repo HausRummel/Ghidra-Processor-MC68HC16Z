@@ -25,8 +25,8 @@ divide-by-zero traps, or anything checked against real silicon.
 
 ## Decompiler tests
 
-`run_decomp_tests.py` checks that the decompiler can follow registers saved on the stack across a
-subroutine call, in all three language variants. It guards the stack settings in the `.cspec` files
+`run_decomp_tests.py` checks that the decompiler can follow registers across a subroutine call,
+mostly ones saved on the stack, in all three language variants. It guards the stack settings in the `.cspec` files
 and needs an installed module, set up as described below:
 
 ```sh

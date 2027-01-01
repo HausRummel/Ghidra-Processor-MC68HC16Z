@@ -326,7 +326,11 @@ def check_sla(built):
 def check_cspecs():
     """Stack settings the decompiler needs to follow values saved across calls."""
     for path in sorted(LANG_DIR.glob("*.cspec")):
-        for proto in ElementTree.parse(path).iter("prototype"):
+        tree = ElementTree.parse(path)
+        # See the comment at this entry in 68HC16_JTEC.cspec.
+        stack_entry = tree.find("default_proto/prototype/input/pentry/addr[@space='stack']") is not None
+        yield f"{path.name} default convention", dict(stack_entry=stack_entry), dict(stack_entry=True)
+        for proto in tree.iter("prototype"):
             kept = {r.get("name") for r in proto.find("unaffected")}
             got = dict(extrapop=proto.get("extrapop"), stack_regs=kept & {"SSP", "SP", "SK"})
             yield f"{path.name} {proto.get('name')}", got, dict(extrapop="4", stack_regs={"SSP"})

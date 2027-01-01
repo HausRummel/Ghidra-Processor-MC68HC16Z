@@ -2,8 +2,9 @@
 // Driven by tests/run_program_tests.py through analyzeHeadless -postScript.
 //
 // Args: <output file> <name:entry:kind:EK:ZK> ...   (hex numbers)
-// Functions of kind "sub" come first. Their recovered parameters and return value
-// are committed, as the "Decompiler Parameter ID" analyzer does.
+// Functions of kind "sub" come first. Everything is decompiled twice: in mode "open" no
+// function has a saved signature; in mode "saved" the recovered parameters and return value
+// of the "sub" functions are committed, as the "Decompiler Parameter ID" analyzer does.
 // @category Tests
 import java.math.BigInteger;
 import java.nio.file.Files;
@@ -51,27 +52,35 @@ public class DumpHighPcode extends GhidraScript {
         }
         DecompInterface decompiler = new DecompInterface();
         decompiler.openProgram(currentProgram);
+        line("mode", "open");
         for (int i = 1; i < args.length; i++) {
-            String[] f = args[i].split(":");
-            Function function = getFunctionAt(toAddr(Long.parseLong(f[1], 16)));
-            DecompileResults res = decompiler.decompileFunction(function, 60, monitor);
-            HighFunction high = res.getHighFunction();
-            if (high != null && f[2].equals("sub")) {
-                HighFunctionDBUtil.commitParamsToDatabase(high, true,
-                    HighFunctionDBUtil.ReturnCommitOption.COMMIT, SourceType.ANALYSIS);
-                res = decompiler.decompileFunction(function, 60, monitor);
-                high = res.getHighFunction();
-            }
-            line("function", f[0], f[1]);
-            if (high == null || res.getDecompiledFunction() == null) {
-                line("error", res.getErrorMessage().replaceAll("\\s+", " "));
-                continue;
-            }
-            line("c", res.getDecompiledFunction().getC().replaceAll("\\s+", " "));
-            dump(high);
+            decompile(decompiler, args[i].split(":"), false);
+        }
+        line("mode", "saved");
+        for (int i = 1; i < args.length; i++) {
+            decompile(decompiler, args[i].split(":"), true);
         }
         decompiler.dispose();
         Files.writeString(Path.of(args[0]), out.toString());
+    }
+
+    private void decompile(DecompInterface decompiler, String[] f, boolean save) throws Exception {
+        Function function = getFunctionAt(toAddr(Long.parseLong(f[1], 16)));
+        DecompileResults res = decompiler.decompileFunction(function, 60, monitor);
+        HighFunction high = res.getHighFunction();
+        if (save && high != null && f[2].equals("sub")) {
+            HighFunctionDBUtil.commitParamsToDatabase(high, true,
+                HighFunctionDBUtil.ReturnCommitOption.COMMIT, SourceType.ANALYSIS);
+            res = decompiler.decompileFunction(function, 60, monitor);
+            high = res.getHighFunction();
+        }
+        line("function", f[0], f[1]);
+        if (high == null || res.getDecompiledFunction() == null) {
+            line("error", res.getErrorMessage().replaceAll("\\s+", " "));
+            return;
+        }
+        line("c", res.getDecompiledFunction().getC().replaceAll("\\s+", " "));
+        dump(high);
     }
 
     private void setContext(String name, Address entry, String value) throws Exception {

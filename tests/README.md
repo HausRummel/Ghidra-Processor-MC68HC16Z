@@ -107,9 +107,11 @@ GHIDRA_INSTALL_DIR=/path/to/ghidra python3 tests/run_program_tests.py -v TSX_REA
 ```
 
 It needs an installed module, set up as described above, and runs the `default` and `JTEC` languages.
+Each runs twice: `open`, where called subroutines have no saved signature (Ghidra's usual state), and
+`saved`, where their recovered parameters are committed. Some errors only show in one of the two.
 
 - **Expected results come from the CPU16 manual, never from Ghidra's output.**
-- `KNOWN` in the script lists the routines that are wrong today, with the reason. They are reported
+- `KNOWN` and `KNOWN_IN_MODE` in the script list the routines that are wrong today, with the reason. They are reported
   without failing the run; one that starts passing does fail it, until it is taken off the list.
 - After changing `routines.asm`, rebuild `routines.s19` with the
   [M68HC16_Assembler](https://github.com/HausRummel/M68HC16_Assembler):

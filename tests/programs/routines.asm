@@ -63,6 +63,13 @@ ADDCH:
         STD     OUT
         RTS
 
+        ORG     $20200
+TICK:
+        LDD     OUT             ;count the calls; destroys D
+        ADDD    #1
+        STD     OUT
+        RTS
+
 * ---- Control: no stack use ----
 
         ORG     $21000
@@ -256,6 +263,18 @@ WORD_BYTE_WORD:
         STAA    OUT+2
         PULM    D
         STD     OUT
+        RTS
+
+        ORG     $21540
+SAVE_LOOP:
+        CLRD
+        STD     OUT
+        LDAA    IN              ;call TICK this many times
+SL_TOP: PSHA
+        JSR     TICK
+        PULA
+        DECA
+        BNE     SL_TOP
         RTS
 
 * ---- Stack reached through an index register ----

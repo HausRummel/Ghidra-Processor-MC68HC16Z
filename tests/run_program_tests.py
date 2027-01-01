@@ -14,7 +14,7 @@ with this module, like run_disasm_tests.py:
     GHIDRA_INSTALL_DIR=/path/to/ghidra python3 tests/run_program_tests.py [-v] [NAME ...]
     python3 tests/run_program_tests.py --assemble /path/to/m68hc16-asm   # rebuild the .s19
 
-KNOWN lists routines that are expected to fail, with the reason. They are
+KNOWN and KNOWN_IN_MODE list routines that are expected to fail, with the reason. They are
 reported but do not fail the run; one that starts passing does, so the list
 cannot go stale.
 
@@ -34,6 +34,7 @@ from run_disasm_tests import SCRIPTS_DIR, find_headless
 
 PROGRAM = Path(__file__).resolve().parent / "programs" / "routines.asm"
 LANGUAGES = ["default", "JTEC"]
+MODES = ["open", "saved"]                # called subroutines without and with a saved signature
 IN, OUT = 0x4100, 0x4000
 STACK_TOP = 0x3F00                       # SK:SP at the entry of the routine under test
 MB = 0xFFFFF
@@ -93,6 +94,7 @@ CASES = {
     "BYTES_WORD": (ONE, same),
     "WORD_BYTES": (ONE, same),
     "WORD_BYTE_WORD": (TWO, lambda a, b: {**words(OUT, a), OUT + 2: b >> 8}),
+    "SAVE_LOOP": ([(0x0100,), (0x0300,), (0xFF00,)], lambda a: words(OUT, a >> 8)),
     "TSX_READ": (ONE, same),
     "TSY_READ": (ONE, same),
     "TSZ_READ": (ONE, same),
@@ -134,6 +136,11 @@ KNOWN = {
     "TSZ_READ": "as TSX_READ, and the bank of ,Z comes from ctxZK, not from the ZK that TSZ loads",
     "SKIP_REST": "Ghidra assumes that a call returns to the next instruction",
     "BANK_TBEK": "the bank of extended addresses comes from ctxEK, not from the EK that TBEK loads",
+}
+# Known in one mode only.
+KNOWN_IN_MODE = {
+    "open": {"SUM_STR": "the decompiler does not notice at the call that ADDCH takes an argument in B"},
+    "saved": {"SAVE_LOOP": "A reads as 0 after PSHA; JSR; PULA in a loop, so the loop looks endless"},
 }
 
 
@@ -223,11 +230,13 @@ class Function:
 
 
 def parse_dump(text):
-    functions, registers, block = {}, {}, None
+    modes, registers, functions, block = {}, {}, None, None
     for line in text.splitlines():
         kind, *f = line.split("|", 2) if line.startswith(("c|", "error|")) else line.split("|")
         if kind == "register":
             registers[f[0]] = int(f[1])
+        elif kind == "mode":
+            functions = modes[f[0]] = {}
         elif kind == "function":
             fn = functions[int(f[1], 16)] = Function(f[0])
         elif kind == "error":
@@ -240,7 +249,7 @@ def parse_dump(text):
             block = fn.blocks[int(f[0])] = ([int(x) for x in f[1].split()], [int(x) for x in f[2].split()], [])
         elif kind == "op":
             block[2].append((f[0], Varnode(f[1]) if f[1] else None, [Varnode(v) for v in f[2].split()]))
-    return functions, registers
+    return modes, registers
 
 
 def join(data):
@@ -327,9 +336,15 @@ class Frame:
             raise Lost("access through an unknown pointer")
         return addr & MB
 
+    def count_step(self):
+        self.m.steps += 1
+        if self.m.steps > 100000:
+            raise Lost("endless loop")
+
     def run(self):
         index, previous = min(self.fn.blocks), None
         while True:
+            self.count_step()                              # a block of an endless loop can be empty
             outs, ins, ops = self.fn.blocks[index]
             phis = [(o, self.read(i[ins.index(previous)])) for n, o, i in ops if n == "MULTIEQUAL"]
             for out, value in phis:
@@ -338,9 +353,7 @@ class Frame:
             for name, out, inputs in ops:
                 if name == "MULTIEQUAL":
                     continue
-                self.m.steps += 1
-                if self.m.steps > 100000:
-                    raise Lost("endless loop")
+                self.count_step()
                 if name.startswith("INDIRECT"):            # listed just before the op that causes it
                     pending.append((name, out, inputs[0]))
                     continue
@@ -471,16 +484,18 @@ def main():
     finally:
         shutil.rmtree(work, ignore_errors=True)
     count = dict.fromkeys(("ok", "known", "FAIL", "FIXED"), 0)
-    for language, (functions, registers) in zip(LANGUAGES, dumps):
-        for name in chosen:
-            problem = check(functions, registers, image, name, entries[name])
-            state = ("known" if name in KNOWN else "FAIL") if problem else ("FIXED" if name in KNOWN else "ok")
-            count[state] += 1
-            print(f"{state:5} {language:8} {name:15} {KNOWN.get(name, '')}".rstrip())
-            if problem and (state == "FAIL" or "-v" in args):
-                print(f"      {problem}")
-            if state == "FAIL" or "-v" in args:
-                print(f"      {functions[entries[name]].c}")
+    for language, (modes, registers) in zip(LANGUAGES, dumps):
+        for mode in MODES:
+            for name in chosen:
+                reason = KNOWN.get(name) or KNOWN_IN_MODE[mode].get(name)
+                problem = check(modes[mode], registers, image, name, entries[name])
+                state = ("known" if reason else "FAIL") if problem else ("FIXED" if reason else "ok")
+                count[state] += 1
+                print(f"{state:5} {language:8} {mode:5} {name:15} {reason or ''}".rstrip())
+                if problem and (state == "FAIL" or "-v" in args):
+                    print(f"      {problem}")
+                if state == "FAIL" or "-v" in args:
+                    print(f"      {modes[mode][entries[name]].c}")
     print(f"\n{count['ok']} passed, {count['known']} known failures, {count['FAIL']} failed, "
           f"{count['FIXED']} fixed (remove from KNOWN)")
     return 1 if count["FAIL"] or count["FIXED"] else 0

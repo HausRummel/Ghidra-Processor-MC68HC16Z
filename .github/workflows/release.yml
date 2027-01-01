@@ -30,8 +30,8 @@ permissions:
 
 env:
   MODULE: MC68HC16Z3
-  # Space-separated. Keep in step with the pin in disasm-tests.yml.
-  GHIDRA_VERSIONS: "12.1.2"
+  # Space-separated. Include the version pinned in disasm-tests.yml.
+  GHIDRA_VERSIONS: "12.1.2 12.1.4"
 
 jobs:
   release:
@@ -53,12 +53,16 @@ jobs:
           fi
 
       - name: Sanity-check the module before packaging
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
         run: |
           set -e
           test -f "$MODULE/Module.manifest"
           test -f "$MODULE/extension.properties"
           test -f "$MODULE/data/languages/68HC16.sla"
           test -f "$MODULE/data/languages/68HC16.ldefs"
+          grep -qx "version=${TAG}" "$MODULE/extension.properties"   # the drop-in zip ships this
+          test -f ".github/release-notes/${TAG}.md"
           python3 tests/run_disasm_tests.py --lint
 
       - name: Stage module (without the bundled manuals)
@@ -105,6 +109,8 @@ jobs:
           set -e
           {
             echo "Ghidra processor (SLEIGH) module for the Motorola/Freescale MC68HC16 (CPU16)."
+            echo
+            cat ".github/release-notes/${TAG}.md"
             echo
             echo "### Install"
             echo

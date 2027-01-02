@@ -84,6 +84,9 @@ jobs:
         run: |
           set -e
           GHIDRA_DIR="$(ls -d "$GITHUB_WORKSPACE"/ghidra_install/ghidra_*_PUBLIC | head -1)"
+          # The cached Ghidra can hold the module from an earlier run, and cp -r
+          # would then nest the new one inside it and test the old one.
+          rm -rf "$GHIDRA_DIR/Ghidra/Processors/MC68HC16Z3"
           cp -r MC68HC16Z3 "$GHIDRA_DIR/Ghidra/Processors/MC68HC16Z3"
           export GHIDRA_INSTALL_DIR="$GHIDRA_DIR"
           python3 tests/run_disasm_tests.py --no-allow-skip

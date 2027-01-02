@@ -23,6 +23,7 @@ from run_disasm_tests import SCRIPTS_DIR, find_headless
 BASE, SLOT, CALLEE = 0x10000, 0x40, 0x11000
 LANGUAGES = ["cpu16", "default", "JTEC"]
 JSR = "FA011000"
+PERIPHERAL = "LDAA; STAA; PSHM K; PULM K; LDAA; STAA"
 
 # (description, code, regex the decompiled C must match). "LBSR" is assembled per slot.
 # Ghidra's label prefixes vary (DAT_, _UNK_, ...), so only the address is matched.
@@ -46,9 +47,15 @@ CASES = [
     # Only YK is used after the loop. ZK must not leak into it from the same saved word.
     ("loop: PSHM K; JSR; PULM K; INC; BNE; LDD 0,Y", f"3420 {JSR} 3502 17334020 B6EE 9500 37FA4010 27F7",
      r"^(?!.*ZK).*unaff_YK.*do \{.*leaf\(\);.*\} while \("),
+    # LDAB #4; TBXK; LDX #0, then twice LDAA $2A,X; STAA $4020, with PSHM K; PULM K between.
+    # The second read's address is only known once the bank register is followed through the stack.
+    (PERIPHERAL, f"F504 379C 37BC0000 452A 177A4020 3420 3502 452A 177A4020 {JSR} 27F7",
+     r"\w+004020 = \w+04002a; leaf\(\);"),
 ]
-# Signs that the decompiler lost the stack pointer.
-LOST = ["in_SSP", "auStack", "uStackY", "ERROR"]
+# In the JTEC language that address is a volatile peripheral, so both reads must show.
+JTEC_ONLY = {PERIPHERAL: r"04002a;.*04002a;.*leaf\(\);"}
+# Signs that the decompiler lost the stack pointer, or discarded RAM values too early.
+LOST = ["in_SSP", "auStack", "uStackY", "ERROR", "Heritage AFTER dead removal"]
 
 
 def decompile(headless, language, work):
@@ -84,7 +91,8 @@ def main():
     try:
         for language in LANGUAGES:
             for (name, _, expected), text in zip(CASES, decompile(headless, language, work), strict=True):
-                bad = [] if re.search(expected, text) else [f"no match for {expected!r}"]
+                wanted = [expected] + ([JTEC_ONLY[name]] if language == "JTEC" and name in JTEC_ONLY else [])
+                bad = [f"no match for {w!r}" for w in wanted if not re.search(w, text)]
                 bad += [f"found {w!r}" for w in LOST if w in text]
                 failed += bool(bad)
                 print(f"{'FAIL' if bad else 'ok  '} {language:8} {name}")

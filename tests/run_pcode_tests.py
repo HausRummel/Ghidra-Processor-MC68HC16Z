@@ -288,7 +288,10 @@ ADDRESS_FORMS = {
 
 
 def data_address(cpu, kind, template, base, i):
-    """EA = (extension:index + offset) mod 1 MB; no register is modified."""
+    """EA = (extension:index + offset) mod 1 MB; no register is modified.
+
+    Exception: for X and Y, offsets 0 to 0xFFF do not wrap (see the .slaspec).
+    """
     index, ext = "I" + "XYZ"[i], "XYZ"[i] + "K"
     cases = list(pairs(60))
     for n, (idx, off) in enumerate(cases):
@@ -298,9 +301,93 @@ def data_address(cpu, kind, template, base, i):
         disp = off if kind == 8 else signed(off)
         cpu.reset(**{index: idx, ext: bank, "E": off})
         cpu.run(template.format(base + 16 * i, off=f"{off:0{kind // 4}X}" if kind != "E" else ""))
-        exp = dict(ea={(bank << 16) + idx + disp & MB}, idx=idx, ext=bank)
+        ea = (bank << 16) + idx + disp
+        if i == 2 or kind == "E" or not 0 <= disp <= 0xFFF:
+            ea &= MB
+        exp = dict(ea={ea}, idx=idx, ext=bank)
         yield (f"{bank:X}:{idx:04X}{disp:+X}",
                dict(ea=set(cpu.accesses), idx=cpu[index], ext=cpu[ext]), exp)
+
+
+# Values for the stack tests. PSHM mask bit 0 is D; PULM mask bit 0 is the CCR.
+STACKED = {"D": 0xD1D2, "E": 0xE1E2, "IX": 0x1112, "IY": 0x2122, "IZ": 0x3132, "K": 0xA5C3, "CCR": 0x5A46}
+MAC = {"HR": 0x0102, "IR": 0x0304, "AM": 0x11121314, "AM_EXT": 0x0B, "XMSK": 0x21, "YMSK": 0x22}
+STACKS = [0x3F00, 0x3F01, 0x10000, 0x20001]
+
+
+def registers(values):
+    """Split the K and CCR words into the module's registers."""
+    out = dict(values)
+    if "K" in out:
+        k = out.pop("K")
+        out |= {"EK": k >> 12, "XK": k >> 8 & 15, "YK": k >> 4 & 15, "ZK": k & 15}
+    if "CCR" in out:
+        out["PK"] = out["CCR"] & 15
+    return out
+
+
+def push_pull_bytes(cpu):
+    """CPU16RM 6-171, 6-172, 6-175, 6-176: the byte is at SP+1, and SP moves by 1."""
+    for sp, (reg, push, pull) in itertools.product(STACKS, (("A", "3708", "3709"), ("B", "3718", "3719"))):
+        cpu.reset(SSP=sp, **{reg: 0x9C})
+        cpu.run(push)
+        yield f"PSH{reg} SP={sp:X}", dict(sp=cpu["SSP"], mem=cpu.mem), dict(sp=sp - 1, mem={sp + 1: 0x9C})
+        cpu.reset(SSP=sp)
+        cpu.poke(sp + 2, 0x9C, 1)
+        cpu.run(pull)
+        yield f"PUL{reg} SP={sp:X}", dict(sp=cpu["SSP"], reg=cpu[reg]), dict(sp=sp + 1, reg=0x9C)
+
+
+def push_pull_many(cpu):
+    """CPU16RM 6-173, 6-177: mask bit 0 first, each word at SP, then SP - 2. PULM undoes it."""
+    for mask, sp in itertools.product(range(128), (0x3F00, 0x10000)):
+        names = [n for b, n in enumerate(STACKED) if mask >> b & 1]
+        cpu.reset(SSP=sp, **registers(STACKED))
+        cpu.run(f"34{mask:02X}")
+        want = {}
+        for i, name in enumerate(names):
+            want |= {sp - 2 * i: STACKED[name] >> 8, sp - 2 * i + 1: STACKED[name] & 0xFF}
+        low = sp - 2 * len(names)
+        yield f"PSHM {names} SP={sp:X}", dict(sp=cpu["SSP"], mem=cpu.mem), dict(sp=low, mem=want)
+        cpu.reset(SSP=low)
+        for i, name in enumerate(names):
+            cpu.poke(sp - 2 * i, STACKED[name], 2)
+        cpu.run(f"35{int(f'{mask:07b}'[::-1], 2):02X}")
+        exp = registers({n: STACKED[n] for n in names})
+        if "CCR" in names:                         # table 5-28: PULM restores CCR[15:4], not PK
+            exp |= {"CCR": STACKED["CCR"] & 0xFFF0, "PK": 0}
+        yield f"PULM {names} SP={low:X}", dict(sp=cpu["SSP"]) | {r: cpu[r] for r in exp}, dict(sp=sp) | exp
+
+
+def push_pull_mac(cpu):
+    """CPU16RM 6-178: HR is at the lowest address, the address masks at the highest."""
+    sp = 0x3F00
+    layout = [0x0102, 0x0304, 0x1314, 0x1112, 0x000B, 0x2122]
+    cpu.reset(SSP=sp, **MAC)
+    cpu.run("27B8")
+    want = {sp - 10 + 2 * i + j: w >> 8 * (1 - j) & 0xFF for i, w in enumerate(layout) for j in (0, 1)}
+    yield "PSHMAC", dict(sp=cpu["SSP"], mem=cpu.mem), dict(sp=sp - 12, mem=want)
+    cpu.reset(SSP=sp - 12)
+    for i, word in enumerate(layout):
+        cpu.poke(sp - 10 + 2 * i, word, 2)
+    cpu.run("27B9")
+    yield "PULMAC", dict(sp=cpu["SSP"]) | {r: cpu[r] for r in MAC}, dict(sp=sp) | MAC
+
+
+def stack_index(cpu):
+    """CPU16RM 6-241, 6-245: TSX gives SP + 2 and TXS gives IX - 2, including the bank."""
+    for n, (sp, low) in itertools.product(range(3), ((s, op) for s in STACKS + [0x1FFFE] for op in "ST")):
+        index, ext = "I" + "XYZ"[n], "XYZ"[n] + "K"
+        if low == "S":
+            cpu.reset(SSP=sp)
+            cpu.run(f"27{0x4F + 16 * n:02X}")
+            got = cpu[ext] << 16 | cpu[index]
+            yield f"TS{index[1]} SP={sp:X}", dict(index=got, sp=cpu["SSP"]), dict(index=sp + 2, sp=sp)
+        else:
+            at = sp + 2
+            cpu.reset(**{ext: at >> 16, index: at & 0xFFFF})
+            cpu.run(f"37{0x4E + 16 * n:02X}")
+            yield f"T{index[1]}S {index}={at:X}", dict(sp=cpu["SSP"]), dict(sp=sp)
 
 
 def jump_address(cpu, opcode, i):
@@ -360,6 +447,8 @@ def main():
             tests.append((name, multiply(cpu, *args)))
             tests.append((name + "; ADCE #0", round_after_multiply(cpu, *args)))
         tests += [("EDIV", ediv(cpu)), ("EDIVS", edivs(cpu)), ("FDIV", fdiv(cpu))]
+        tests += [("PSHA, PSHB, PULA, PULB", push_pull_bytes(cpu)), ("PSHM, PULM", push_pull_many(cpu)),
+                  ("PSHMAC, PULMAC", push_pull_mac(cpu)), ("TSX, TXS and Y, Z forms", stack_index(cpu))]
         forms = list(carry_forms())
         assert len(forms) == 76
         for name in dict.fromkeys(f[0] for f in forms):

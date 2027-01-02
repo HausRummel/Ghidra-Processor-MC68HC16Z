@@ -19,9 +19,10 @@ python3 tests/run_pcode_tests.py
 ```
 
 Covered: multiply/divide results and flags, all ADC/SBC forms, indexed effective addresses across
-bank boundaries, indexed JMP/JSR targets, and that the committed `68HC16.sla` is up to date with the
-`.slaspec`. **Not** covered: MAC instructions, stack and call/return behavior, division overflow and
-divide-by-zero traps, or anything checked against real silicon.
+bank boundaries, indexed JMP/JSR targets, push/pull sizes, order and stack contents, TSX/TXS and
+their Y and Z forms, and that the committed `68HC16.sla` is up to date with the `.slaspec`. **Not**
+covered: MAC arithmetic, call/return behavior, division overflow and divide-by-zero traps, or
+anything checked against real silicon.
 
 ## Decompiler tests
 

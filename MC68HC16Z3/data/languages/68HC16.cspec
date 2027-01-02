@@ -69,7 +69,11 @@
        pops them, so SP is 4 higher after the callee returns than at its entry.
        <unaffected> must name SSP only. SP and SK overlap it, and listing them too
        makes the decompiler lose the stack pointer at every call, so registers
-       saved across a call can no longer be followed. -->
+       saved across a call can no longer be followed.
+
+       SP points to the next free word. At entry that is stack offset 0, where the first
+       word a routine pushes goes, so <localrange> adds offsets 0 and 1 to the locals.
+       The return CCR and PC are at 2 to 5, and the caller's last pushed word is at 6. -->
   <stackpointer register="SSP" space="ram" growth="negative"/>
 
   <!-- Return address: pushed onto stack by BSR/JSR, pulled by RTS.
@@ -126,7 +130,7 @@
     </pentry>
     <!-- Remaining args: stack, right-to-left -->
     <pentry minsize="1" maxsize="500" align="2">
-      <addr offset="4" space="stack"/>
+      <addr offset="6" space="stack"/>
     </pentry>
   </input>
   <output>
@@ -158,6 +162,10 @@
     <register name="IZ"/>
     <register name="CCR"/>
   </killedbycall>
+  <localrange>
+    <range space="stack" first="0xff0000" last="0xffffff"/>
+    <range space="stack" first="0" last="1"/>
+  </localrange>
 </prototype>
   </default_proto>
 
@@ -186,7 +194,7 @@
       <addr space="join" piece1="E" piece2="D"/>
     </pentry>
     <pentry minsize="1" maxsize="500" align="2">
-      <addr offset="4" space="stack"/>
+      <addr offset="6" space="stack"/>
     </pentry>
   </input>
   <output>
@@ -215,6 +223,10 @@
     <register name="IY"/>
     <register name="CCR"/>
   </killedbycall>
+  <localrange>
+    <range space="stack" first="0xff0000" last="0xffffff"/>
+    <range space="stack" first="0" last="1"/>
+  </localrange>
 </prototype>
 
 
@@ -254,6 +266,10 @@
     <register name="IY"/>
     <register name="CCR"/>
   </killedbycall>
+  <localrange>
+    <range space="stack" first="0xff0000" last="0xffffff"/>
+    <range space="stack" first="0" last="1"/>
+  </localrange>
 </prototype>
 
 <!-- 2D table lookup: IX=table pointer, A=row param, B=column param -->
@@ -295,6 +311,10 @@
     <register name="IY"/>
     <register name="CCR"/>
   </killedbycall>
+  <localrange>
+    <range space="stack" first="0xff0000" last="0xffffff"/>
+    <range space="stack" first="0" last="1"/>
+  </localrange>
 </prototype>
    
 </compiler_spec>

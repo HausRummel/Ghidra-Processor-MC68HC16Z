@@ -20,7 +20,7 @@ def generate_68hc16_pshm_pulm_sinc(filename):
             if (i & 0x04): pshm_pcode.append("push16(IX);")
             if (i & 0x08): pshm_pcode.append("push16(IY);")
             if (i & 0x10): pshm_pcode.append("push16(IZ);")
-            if (i & 0x20): pshm_pcode.append("local pk:2=(zext(EK:1)<<12)|(zext(XK:1)<<8)|(zext(YK:1)<<4)|zext(ZK:1); push16(pk);")
+            if (i & 0x20): pshm_pcode.append("local pk:2; packK(pk); push16(pk);")
             if (i & 0x40): pshm_pcode.append("local ccr_out:2; syncPushCCR(ccr_out); push16(ccr_out);")
 
             f.write(f'pshmList: "{",".join(active)}" is regmask=0x{i:02X} {{ {" ".join(pshm_pcode)} }}\n')

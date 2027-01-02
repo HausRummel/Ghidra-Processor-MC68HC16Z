@@ -42,6 +42,10 @@ Releases also carry a `…-ghidra-<version>.zip` for *File → Install Extension
 extension's version against its own and warns on a mismatch, so pick the asset matching your
 install; the drop-in zip skips that check.
 
+**Ghidra 12.2 or later is recommended.** In 12.1.4 and earlier, a decompiler bug
+([issue 9511](https://github.com/NationalSecurityAgency/ghidra/issues/9511)) can turn a value in A
+into 0, so a counted loop can look endless and the code after it can disappear.
+
 If you edit `68HC16.slaspec`, Ghidra recompiles `68HC16.sla` automatically on next load (or run
 `<GhidraInstallDir>/support/sleigh 68HC16.slaspec` yourself).
 

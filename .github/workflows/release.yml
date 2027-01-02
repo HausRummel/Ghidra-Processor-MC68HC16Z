@@ -30,8 +30,8 @@ permissions:
 
 env:
   MODULE: MC68HC16Z3
-  # Space-separated. Include the version pinned in disasm-tests.yml.
-  GHIDRA_VERSIONS: "12.1.2 12.1.4"
+  # Space-separated. Include the versions tested in disasm-tests.yml.
+  GHIDRA_VERSIONS: "12.1.2 12.1.4 12.2"
 
 jobs:
   release:

@@ -19,9 +19,10 @@ python3 tests/run_pcode_tests.py
 ```
 
 Covered: multiply/divide results and flags, all ADC/SBC forms, indexed effective addresses across
-bank boundaries, indexed JMP/JSR targets, and that the committed `68HC16.sla` is up to date with the
-`.slaspec`. **Not** covered: MAC instructions, stack and call/return behavior, division overflow and
-divide-by-zero traps, or anything checked against real silicon.
+bank boundaries, indexed JMP/JSR targets, push/pull sizes, order and stack contents, TSX/TXS and
+their Y and Z forms, and that the committed `68HC16.sla` is up to date with the `.slaspec`. **Not**
+covered: MAC arithmetic, call/return behavior, division overflow and divide-by-zero traps, or
+anything checked against real silicon.
 
 ## Decompiler tests
 
@@ -41,6 +42,16 @@ versions, and that names for one firmware's register values appear only in that 
 
 ```sh
 GHIDRA_INSTALL_DIR=/path/to/ghidra python3 tests/run_equate_tests.py
+```
+
+## Reference tests
+
+`run_reference_tests.py` runs auto-analysis on code that loads a bank and index register with
+constants, then checks that each `,X` and `,Y` instruction refers to the right address. The other
+tests can pass while these references are lost:
+
+```sh
+GHIDRA_INSTALL_DIR=/path/to/ghidra python3 tests/run_reference_tests.py
 ```
 
 ## Disassembly harness

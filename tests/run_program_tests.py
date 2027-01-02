@@ -14,7 +14,7 @@ with this module, like run_disasm_tests.py:
     GHIDRA_INSTALL_DIR=/path/to/ghidra python3 tests/run_program_tests.py [-v] [NAME ...]
     python3 tests/run_program_tests.py --assemble /path/to/m68hc16-asm   # rebuild the .s19
 
-KNOWN, KNOWN_IN_MODE and KNOWN_BEFORE_12_2 list routines that are expected to fail, with the reason. They are
+The KNOWN tables list routines that are expected to fail, with the reason. They are
 reported but do not fail the run; one that starts passing does, so the list
 cannot go stale.
 
@@ -117,33 +117,24 @@ CASES = {
 # Bank registers set as analyst context (Set Register Values), as the README describes.
 CONTEXT = {"BANK_EXT_Z": (1, 0)}         # name -> (ctxEK, ctxZK); others 0, 0
 
-PSHM_ORDER = "PSHM/PULM move the registers of one instruction in the reverse of the manual's order"
-BYTE_STACK = "PSHA/PSHB/PULA/PULB move SP by 2; the CPU moves it by 1"
-STACK_INDEX = ("pushes store at SP-2, not SP, and the decompiler cannot see that XK:IX (YK:IY) "
-               "is the stack pointer")
+STACK_INDEX = "needs Ghidra 12.2 to recognize XK:IX (YK:IY) as the stack pointer"
 KNOWN = {
-    "PSHM_DE": PSHM_ORDER,
-    "PULM_DE": PSHM_ORDER,
-    "BYTES_WORD": BYTE_STACK,
-    "WORD_BYTES": BYTE_STACK,
-    "TSX_READ": STACK_INDEX,
-    "TSY_READ": STACK_INDEX,
-    "TSX_WRITE": STACK_INDEX,
-    "TXS_UNWIND": STACK_INDEX,
-    "ARG_WORD": STACK_INDEX,
-    "ARG_BYTE": STACK_INDEX,
-    "ARG_TWO": STACK_INDEX,
-    "TSZ_READ": "as TSX_READ, and the bank of ,Z comes from ctxZK, not from the ZK that TSZ loads",
+    "TSZ_READ": "the bank of ,Z comes from ctxZK, not from the ZK that TSZ loads",
     "SKIP_REST": "Ghidra assumes that a call returns to the next instruction",
     "BANK_TBEK": "the bank of extended addresses comes from ctxEK, not from the EK that TBEK loads",
 }
 # Known in one mode only.
 KNOWN_IN_MODE = {
-    "open": {"SUM_STR": "the decompiler does not notice at the call that ADDCH takes an argument in B"},
+    "open": {"SUM_STR": "the decompiler does not notice at the call that ADDCH takes an argument in B",
+             "ARG_BYTE": "a byte argument at an odd address is missed if the callee has no saved signature"},
     "saved": {},
 }
 # Ghidra bug 9511, fixed in 12.2: when D is split into A and B, a live A can become 0.
-KNOWN_BEFORE_12_2 = {"SAVE_LOOP": "Ghidra bug 9511: A becomes 0, so the loop looks endless"}
+SAVED_BEFORE_12_2 = {"SAVE_LOOP": "Ghidra bug 9511: A becomes 0, so the loop looks endless"}
+KNOWN_BEFORE_12_2 = dict.fromkeys(
+    ("TSX_READ", "TSY_READ", "TSX_WRITE", "ARG_WORD", "ARG_BYTE", "ARG_TWO"), STACK_INDEX)
+# The JTEC convention passes arguments in registers only.
+KNOWN_IN_JTEC = dict.fromkeys(("ARG_WORD", "ARG_BYTE", "ARG_TWO"), "this convention has no stack arguments")
 
 
 # --- Running the decompiler's p-code ---
@@ -484,7 +475,8 @@ def main():
         print("SKIP: GHIDRA_INSTALL_DIR is not set or has no analyzeHeadless")
         return 2 if "--no-allow-skip" in args else 0
     if ghidra_version(headless) < (12, 2):
-        KNOWN_IN_MODE["saved"].update(KNOWN_BEFORE_12_2)
+        KNOWN_IN_MODE["saved"].update(SAVED_BEFORE_12_2)
+        KNOWN.update(KNOWN_BEFORE_12_2)
     chosen = [a for a in args if not a.startswith("-")] or list(CASES)
     work = Path(tempfile.mkdtemp(prefix="hc16_program_"))
     try:
@@ -497,6 +489,8 @@ def main():
         for mode in MODES:
             for name in chosen:
                 reason = KNOWN.get(name) or KNOWN_IN_MODE[mode].get(name)
+                if language == "JTEC":
+                    reason = reason or KNOWN_IN_JTEC.get(name)
                 problem = check(modes[mode], registers, image, name, entries[name])
                 state = ("known" if reason else "FAIL") if problem else ("FIXED" if reason else "ok")
                 count[state] += 1

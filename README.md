@@ -110,9 +110,10 @@ intentionally not modeled. Immediate/offset operands are pinned to hexadecimal d
 
 **Known stack inaccuracies**: these matter mostly for p-code emulation and for stack-frame access
 through an index register.
-- Pushes store at `SP-2`; the CPU stores at `SP` and then decrements. Matched push/pull pairs work,
-  but reads through `TSX`/`TSY`/`TSZ` land 2 bytes too high.
-- `PSHA`/`PSHB`/`PULA`/`PULB` move `SP` by 2; the CPU moves it by 1.
+- The decompiler recognizes stack access through `TSX`/`TSY` in Ghidra 12.2 and later only, and not
+  through `TSZ`.
+- `,X` and `,Y` offsets from 0 to `0xFFF` don't wrap past address `0xFFFFF`, so that the decompiler can
+  recognize those stack accesses. Other offsets wrap as on the CPU.
 - `JSR`/`BSR`/`LBSR` reserve 4 stack bytes but do not store the return address or CCR.
 
 ### JTEC preset

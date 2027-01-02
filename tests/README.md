@@ -44,6 +44,16 @@ versions, and that names for one firmware's register values appear only in that 
 GHIDRA_INSTALL_DIR=/path/to/ghidra python3 tests/run_equate_tests.py
 ```
 
+## Reference tests
+
+`run_reference_tests.py` runs auto-analysis on code that loads a bank and index register with
+constants, then checks that each `,X` and `,Y` instruction refers to the right address. The other
+tests can pass while these references are lost:
+
+```sh
+GHIDRA_INSTALL_DIR=/path/to/ghidra python3 tests/run_reference_tests.py
+```
+
 ## Disassembly harness
 
 ### Requirements

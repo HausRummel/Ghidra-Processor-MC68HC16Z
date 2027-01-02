@@ -200,6 +200,15 @@ macro syncPullPK(val) {
     PK = val[0,4];
 }
 
+# The 20-bit address in an X or Y index register and its extension.
+# The sum is 4 bytes wide so that the decompiler sees bank:index as one value, which it
+# needs to recognize a stack address after TSX. The low 3 bytes are copied out with sum(0):
+# with sum:3, Ghidra's constant analyzer loses references when the index register is 0.
+macro indexBase(out, bank, index) {
+    local sum:4 = (zext(bank) << 16) + zext(index);
+    out = sum(0);
+}
+
 # 8-bit addition flag computation (H, V, C)
 macro addFlags(op1, op2) {
     H_flag = (((op1 & 0x0F) + (op2 & 0x0F)) >> 4) & 1;
@@ -318,17 +327,17 @@ define pcodeop background_debug;     # BGND   - enter Background Debug Mode / br
 # = 8-bit Indexed (IND8,X / IND8,Y / IND8,Z) =
 # Unsigned 8-bit offset added to index register + extension
 
-IND8X: imm8^",X"  is imm8  { local base:4 = (zext(XK:1) << 16) + zext(IX:2); local ea:3 = base:3 + zext(imm8:1); export ea; }
-IND8Y: imm8^",Y"  is imm8  { local base:4 = (zext(YK:1) << 16) + zext(IY:2); local ea:3 = base:3 + zext(imm8:1); export ea; }
+IND8X: imm8^",X"  is imm8  { local base:3; indexBase(base, XK, IX); local ea:3 = base + zext(imm8:1); export ea; }
+IND8Y: imm8^",Y"  is imm8  { local base:3; indexBase(base, YK, IY); local ea:3 = base + zext(imm8:1); export ea; }
 IND8Z: imm8^",Z"  is imm8 & ctxZK  { local bank:1 = ctxZK; local ea:3 = ((zext(bank) << 16) + zext(IZ:2) + zext(imm8:1)) & 0xFFFFF; export ea; }
 
 # = 16-bit Indexed (IND16,X / IND16,Y / IND16,Z) =
 # Signed 16-bit offset added to index register + extension
 
-IND16X: simm16^",X"  is simm16  { local base:4 = (zext(XK:1) << 16) + zext(IX:2); local ea:3 = (base:3 + sext(simm16:2)) & 0xFFFFF; export ea; }
-IND16X: simm16^",X"  is simm16 & simm16_hi=0  { local base:4 = (zext(XK:1) << 16) + zext(IX:2); local ea:3 = base:3 + zext(simm16:2); export ea; }
-IND16Y: simm16^",Y"  is simm16  { local base:4 = (zext(YK:1) << 16) + zext(IY:2); local ea:3 = (base:3 + sext(simm16:2)) & 0xFFFFF; export ea; }
-IND16Y: simm16^",Y"  is simm16 & simm16_hi=0  { local base:4 = (zext(YK:1) << 16) + zext(IY:2); local ea:3 = base:3 + zext(simm16:2); export ea; }
+IND16X: simm16^",X"  is simm16  { local base:3; indexBase(base, XK, IX); local ea:3 = (base + sext(simm16:2)) & 0xFFFFF; export ea; }
+IND16X: simm16^",X"  is simm16 & simm16_hi=0  { local base:3; indexBase(base, XK, IX); local ea:3 = base + zext(simm16:2); export ea; }
+IND16Y: simm16^",Y"  is simm16  { local base:3; indexBase(base, YK, IY); local ea:3 = (base + sext(simm16:2)) & 0xFFFFF; export ea; }
+IND16Y: simm16^",Y"  is simm16 & simm16_hi=0  { local base:3; indexBase(base, YK, IY); local ea:3 = base + zext(simm16:2); export ea; }
 IND16Z: simm16^",Z"  is simm16 & ctxZK  { local bank:1 = ctxZK; local ea:3 = ((zext(bank) << 16) + zext(IZ:2) + sext(simm16:2)) & 0xFFFFF; export ea; }
 
 # = Extended (EXT) =
@@ -351,8 +360,8 @@ EXT16: reloc  is addr16 & ctxEK  [ reloc = (ctxEK << 16) | addr16; ]
 # = Accumulator E Offset (E,X / E,Y / E,Z) =
 # Sign-extended E added to index register
 
-EOFFX: E,IX  is E & IX  { local base:4 = (zext(XK:1) << 16) + zext(IX:2); local ea:3 = (base:3 + sext(E:2)) & 0xFFFFF; export ea; }
-EOFFY: E,IY  is E & IY  { local base:4 = (zext(YK:1) << 16) + zext(IY:2); local ea:3 = (base:3 + sext(E:2)) & 0xFFFFF; export ea; }
+EOFFX: E,IX  is E & IX  { local base:3; indexBase(base, XK, IX); local ea:3 = (base + sext(E:2)) & 0xFFFFF; export ea; }
+EOFFY: E,IY  is E & IY  { local base:3; indexBase(base, YK, IY); local ea:3 = (base + sext(E:2)) & 0xFFFFF; export ea; }
 EOFFZ: E,IZ  is E & IZ & ctxZK  { local bank:1 = ctxZK; local ea:3 = ((zext(bank) << 16) + zext(IZ:2) + sext(E:2)) & 0xFFFFF; export ea; }
 
 # = Relative Addressing =
@@ -1074,17 +1083,17 @@ IND20Z: ext20_bank^":"^ext20_addr^",Z"  is ext20_pad=0 & ext20_bank & ext20_addr
 :TSX   is op8=0x27; op8b=0x4F  {
     local tmp:3 = SSP + 2;
     XK = tmp[16,8];
-    IX = tmp:2;
+    IX = tmp(0);
 }
 :TSY   is op8=0x27; op8b=0x5F  {
     local tmp:3 = SSP + 2;
     YK = tmp[16,8];
-    IY = tmp:2;
+    IY = tmp(0);
 }
 :TSZ   is op8=0x27; op8b=0x6F  {
     local tmp:3 = SSP + 2;
     ZK = tmp[16,8];
-    IZ = tmp:2;
+    IZ = tmp(0);
 }
 
 # = Inter-index-register transfers =
@@ -1829,7 +1838,7 @@ IND20Z: ext20_bank^":"^ext20_addr^",Z"  is ext20_pad=0 & ext20_bank & ext20_addr
 # BCLR IND8,X: 17 08 mm ff
 :BCLR imm8_2^",X,#"^mask8  is op8=0x17; op8b=0x08; mask8; imm8_2 {
     local off:1 = imm8_2;
-    local base:4 = (zext(XK:1) << 16) + zext(IX:2); local ea:3 = base:3 + zext(off);
+    local base:3; indexBase(base, XK, IX); local ea:3 = base + zext(off);
     local val:1 = *:1 ea;
     local m:1 = mask8;
     val = val & (~m);
@@ -1840,7 +1849,7 @@ IND20Z: ext20_bank^":"^ext20_addr^",Z"  is ext20_pad=0 & ext20_bank & ext20_addr
 # BCLR IND8,Y: 17 18 mm ff
 :BCLR imm8_2^",Y,#"^mask8  is op8=0x17; op8b=0x18; mask8; imm8_2 {
     local off:1 = imm8_2;
-    local base:4 = (zext(YK:1) << 16) + zext(IY:2); local ea:3 = base:3 + zext(off);
+    local base:3; indexBase(base, YK, IY); local ea:3 = base + zext(off);
     local val:1 = *:1 ea;
     local m:1 = mask8;
     val = val & (~m);
@@ -1914,7 +1923,7 @@ IND20Z: ext20_bank^":"^ext20_addr^",Z"  is ext20_pad=0 & ext20_bank & ext20_addr
 # BSET IND8,X: 17 09 mm ff
 :BSET imm8_2^",X,#"^mask8  is op8=0x17; op8b=0x09; mask8; imm8_2 {
     local off:1 = imm8_2;
-    local base:4 = (zext(XK:1) << 16) + zext(IX:2); local ea:3 = base:3 + zext(off);
+    local base:3; indexBase(base, XK, IX); local ea:3 = base + zext(off);
     local val:1 = *:1 ea;
     local m:1 = mask8;
     val = val | m;
@@ -1925,7 +1934,7 @@ IND20Z: ext20_bank^":"^ext20_addr^",Z"  is ext20_pad=0 & ext20_bank & ext20_addr
 # BSET IND8,Y: 17 19 mm ff
 :BSET imm8_2^",Y,#"^mask8  is op8=0x17; op8b=0x19; mask8; imm8_2 {
     local off:1 = imm8_2;
-    local base:4 = (zext(YK:1) << 16) + zext(IY:2); local ea:3 = base:3 + zext(off);
+    local base:3; indexBase(base, YK, IY); local ea:3 = base + zext(off);
     local val:1 = *:1 ea;
     local m:1 = mask8;
     val = val | m;
@@ -2093,7 +2102,7 @@ IND20Z: ext20_bank^":"^ext20_addr^",Z"  is ext20_pad=0 & ext20_bank & ext20_addr
 # BRCLR IND8,X: CB mm ff rr
 :BRCLR imm8_2^",X,#"^mask8, BRREL8  is op8=0xCB; mask8; imm8_2; BRREL8 {
     local off:1 = imm8_2;
-    local base:4 = (zext(XK:1) << 16) + zext(IX:2); local ea:3 = base:3 + zext(off);
+    local base:3; indexBase(base, XK, IX); local ea:3 = base + zext(off);
     local val:1 = *:1 ea;
     local m:1 = mask8;
     if ((val & m) == 0) goto BRREL8;
@@ -2102,7 +2111,7 @@ IND20Z: ext20_bank^":"^ext20_addr^",Z"  is ext20_pad=0 & ext20_bank & ext20_addr
 # BRCLR IND8,Y: DB mm ff rr
 :BRCLR imm8_2^",Y,#"^mask8, BRREL8  is op8=0xDB; mask8; imm8_2; BRREL8 {
     local off:1 = imm8_2;
-    local base:4 = (zext(YK:1) << 16) + zext(IY:2); local ea:3 = base:3 + zext(off);
+    local base:3; indexBase(base, YK, IY); local ea:3 = base + zext(off);
     local val:1 = *:1 ea;
     local m:1 = mask8;
     if ((val & m) == 0) goto BRREL8;
@@ -2164,7 +2173,7 @@ IND20Z: ext20_bank^":"^ext20_addr^",Z"  is ext20_pad=0 & ext20_bank & ext20_addr
 # BRSET IND8,X: 8B mm ff rr
 :BRSET imm8_2^",X,#"^mask8, BRREL8  is op8=0x8B; mask8; imm8_2; BRREL8 {
     local off:1 = imm8_2;
-    local base:4 = (zext(XK:1) << 16) + zext(IX:2); local ea:3 = base:3 + zext(off);
+    local base:3; indexBase(base, XK, IX); local ea:3 = base + zext(off);
     local val:1 = *:1 ea;
     local m:1 = mask8;
     if ((val & m) == m) goto BRREL8;
@@ -2173,7 +2182,7 @@ IND20Z: ext20_bank^":"^ext20_addr^",Z"  is ext20_pad=0 & ext20_bank & ext20_addr
 # BRSET IND8,Y: 9B mm ff rr
 :BRSET imm8_2^",Y,#"^mask8, BRREL8  is op8=0x9B; mask8; imm8_2; BRREL8 {
     local off:1 = imm8_2;
-    local base:4 = (zext(YK:1) << 16) + zext(IY:2); local ea:3 = base:3 + zext(off);
+    local base:3; indexBase(base, YK, IY); local ea:3 = base + zext(off);
     local val:1 = *:1 ea;
     local m:1 = mask8;
     if ((val & m) == m) goto BRREL8;

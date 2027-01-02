@@ -14,7 +14,7 @@ with this module, like run_disasm_tests.py:
     GHIDRA_INSTALL_DIR=/path/to/ghidra python3 tests/run_program_tests.py [-v] [NAME ...]
     python3 tests/run_program_tests.py --assemble /path/to/m68hc16-asm   # rebuild the .s19
 
-KNOWN and KNOWN_IN_MODE list routines that are expected to fail, with the reason. They are
+KNOWN, KNOWN_IN_MODE and KNOWN_BEFORE_12_2 list routines that are expected to fail, with the reason. They are
 reported but do not fail the run; one that starts passing does, so the list
 cannot go stale.
 
@@ -140,8 +140,10 @@ KNOWN = {
 # Known in one mode only.
 KNOWN_IN_MODE = {
     "open": {"SUM_STR": "the decompiler does not notice at the call that ADDCH takes an argument in B"},
-    "saved": {"SAVE_LOOP": "A reads as 0 after PSHA; JSR; PULA in a loop, so the loop looks endless"},
+    "saved": {},
 }
+# Ghidra bug 9511, fixed in 12.2: when D is split into A and B, a live A can become 0.
+KNOWN_BEFORE_12_2 = {"SAVE_LOOP": "Ghidra bug 9511: A becomes 0, so the loop looks endless"}
 
 
 # --- Running the decompiler's p-code ---
@@ -464,6 +466,11 @@ def assemble(assembler):
     print(f"wrote {PROGRAM.with_suffix('.s19')}")
 
 
+def ghidra_version(headless):
+    text = (headless.parents[1] / "Ghidra" / "application.properties").read_text()
+    return tuple(int(n) for n in re.search(r"^application\.version=(\d+)\.(\d+)", text, re.M).groups())
+
+
 def main():
     args = sys.argv[1:]
     if args[:1] == ["--assemble"]:
@@ -476,6 +483,8 @@ def main():
     if headless is None:
         print("SKIP: GHIDRA_INSTALL_DIR is not set or has no analyzeHeadless")
         return 2 if "--no-allow-skip" in args else 0
+    if ghidra_version(headless) < (12, 2):
+        KNOWN_IN_MODE["saved"].update(KNOWN_BEFORE_12_2)
     chosen = [a for a in args if not a.startswith("-")] or list(CASES)
     work = Path(tempfile.mkdtemp(prefix="hc16_program_"))
     try:

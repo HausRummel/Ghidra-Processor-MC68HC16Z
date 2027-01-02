@@ -156,12 +156,13 @@ tests/                 disassembly regression harness (see tests/README.md)
 
 ## Tests
 
-Five harnesses live in [`tests/`](tests/): one checks that known instruction byte sequences
+Six harnesses live in [`tests/`](tests/): one checks that known instruction byte sequences
 disassemble to the expected text, using your local Ghidra install; another executes instruction
 p-code and checks results, flags and addresses against the CPU16 manual, with no Ghidra needed; the
 third checks that the decompiler follows registers saved across subroutine calls; the fourth runs the
 decompiler's result for small assembled programs and compares it with the manual; the fifth checks
-the names `ApplyRegisterBitEquates.java` applies. See [`tests/README.md`](tests/README.md) for how to
+the names `ApplyRegisterBitEquates.java` applies; the sixth checks the references auto-analysis
+finds for indexed instructions. See [`tests/README.md`](tests/README.md) for how to
 run them and add vectors.
 
 ---

@@ -76,6 +76,12 @@
        The return CCR and PC are at 2 to 5, and the caller's last pushed word is at 6. -->
   <stackpointer register="SSP" space="ram" growth="negative"/>
 
+  <!-- The decompiler finds some RAM addresses late, such as those built from a bank register
+       that PULM K restored. By default it has already discarded "unused" RAM values by then, and
+       can warn "Heritage AFTER dead removal" or show a store after the code that reads it.
+       3 is the lowest delay that avoids this. At 6, it adds lines like "x = x;". -->
+  <deadcodedelay space="ram" delay="3"/>
+
   <!-- Return address: pushed onto stack by BSR/JSR, pulled by RTS.
        The CPU16 stores PK:PC on the stack. Ghidra models this via PC. -->
        

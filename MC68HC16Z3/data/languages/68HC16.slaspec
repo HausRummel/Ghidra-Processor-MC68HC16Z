@@ -186,6 +186,13 @@ define token ext20_tok (24)
 # P-Code Macros for common operations
 # =============================================================================
 
+# The K word that PSHM K stacks: EK:XK:YK:ZK, 4 bits each.
+# The registers are 8 bits wide here, so each is masked. Without the masks, the decompiler
+# lets the upper bits of ZK reach YK, and shows the restored ZK as 0.
+macro packK(out) {
+    out = (zext(EK & 0x0F) << 12) | (zext(XK & 0x0F) << 8) | (zext(YK & 0x0F) << 4) | zext(ZK & 0x0F);
+}
+
 # Construct the full CCR value for stack push by stitching PK into CCR.
 # Uses a local to avoid mutating CCR (JSR/BSR/SWI do not affect the CCR).
 # Flags (bits 15-4) are always current via bitrange; only PK (bits 3-0)

@@ -43,6 +43,9 @@ CASES = [
      r"do \{ leaf\(\); (\w+) = \1 \+ -1; \} while \(\1 != '.0'\); \w+004010 = \w+004002;"),
     ("JSR; LDAB #0; JSR, A passed on", f"{JSR} F500 {JSR} 37FA4010 27F7",
      r"leaf\(\); \w+004010 = leaf\(\(uint\)extraout_A << 8\);"),
+    # Only YK is used after the loop. ZK must not leak into it from the same saved word.
+    ("loop: PSHM K; JSR; PULM K; INC; BNE; LDD 0,Y", f"3420 {JSR} 3502 17334020 B6EE 9500 37FA4010 27F7",
+     r"^(?!.*ZK).*unaff_YK.*do \{.*leaf\(\);.*\} while \("),
 ]
 # Signs that the decompiler lost the stack pointer.
 LOST = ["in_SSP", "auStack", "uStackY", "ERROR"]
